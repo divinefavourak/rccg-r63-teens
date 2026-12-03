@@ -321,6 +321,10 @@ def mark_read(user, notification_ids=None):
 # Push subscriptions
 # ---------------------------------------------------------------------------
 
+class SubscriptionGone(Exception):
+    """The push service has already said this endpoint is dead."""
+
+
 def subscribe(user, endpoint, p256dh, auth, user_agent=''):
     """
     Register (or reclaim) a browser push endpoint.
@@ -328,7 +332,15 @@ def subscribe(user, endpoint, p256dh, auth, user_agent=''):
     `endpoint` is globally unique, so a shared device that a second teen signs in
     on *moves* to them rather than fanning every push out to both. This is a
     safeguarding property as much as a correctness one.
+
+    An endpoint the push service answered 404/410 for is never brought back.
+    The browser can go on holding a dead subscription and offering it again;
+    reviving it meant one more failed push, retirement again, and a teen who
+    never got another notification. Raising tells the browser to make a new one.
     """
+    if PushSubscription.objects.filter(
+            endpoint=endpoint, failed_at__isnull=False).exists():
+        raise SubscriptionGone(endpoint)
     subscription, _ = PushSubscription.objects.update_or_create(
         endpoint=endpoint,
         defaults={

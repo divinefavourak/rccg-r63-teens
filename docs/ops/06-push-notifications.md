@@ -100,7 +100,17 @@ the worker and beat (below), so a test that arrives proves delivery, not the clo
 
 - **Dead endpoints self-retire.** When a browser drops a subscription, the push
   service returns 404/410; `WebPushBackend` catches it and deactivates that row
-  rather than retrying forever. No manual cleanup needed.
+  rather than retrying forever. No manual cleanup needed. A retired endpoint is
+  never revived: the browser can keep offering it, so `POST /notifications/push/`
+  answers **410** (`code: subscription_gone`) and the web app drops it and
+  subscribes afresh (`mobile/src/state/push.web.ts`). The app re-sends its
+  address once a day, so a teen is without push for at most a day.
+- **Every web push carries a TTL** (`WEB_PUSH_TTL_SECONDS` in
+  `notifications/push.py`): how long the push service holds it for a device that
+  is asleep or has the browser closed. pywebpush's default of 0 meant "now or
+  never", and the push service still answered 201, so nearly every push to a
+  sleeping phone was dropped without an error. Reminders are held 4 hours,
+  receipts 3 days, everything else a day.
 - **One dead device never blocks the others** — each subscription is delivered
   independently, and a failure on one is logged and skipped.
 - **The scheduler must be running.** The habit ladder, event reminders, and the

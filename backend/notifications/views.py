@@ -89,13 +89,22 @@ class PushSubscriptionView(APIView):
         serializer = PushSubscriptionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        subscription = services.subscribe(
-            request.user,
-            endpoint=serializer.validated_data['endpoint'],
-            p256dh=serializer.validated_data['p256dh'],
-            auth=serializer.validated_data['auth'],
-            user_agent=serializer.validated_data.get('user_agent', ''),
-        )
+        try:
+            subscription = services.subscribe(
+                request.user,
+                endpoint=serializer.validated_data['endpoint'],
+                p256dh=serializer.validated_data['p256dh'],
+                auth=serializer.validated_data['auth'],
+                user_agent=serializer.validated_data.get('user_agent', ''),
+            )
+        except services.SubscriptionGone:
+            # The app answers this by dropping the browser's subscription and
+            # making a new one (`mobile/src/state/push.web.ts`).
+            return Response(
+                {'detail': 'This push address no longer works. Subscribe again.',
+                 'code': 'subscription_gone'},
+                status=status.HTTP_410_GONE,
+            )
         return Response(
             PushSubscriptionSerializer(subscription).data,
             status=status.HTTP_201_CREATED,

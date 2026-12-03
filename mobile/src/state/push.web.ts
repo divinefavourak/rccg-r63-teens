@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { api, request } from '../api/client';
+import { ApiError, api, request } from '../api/client';
 import { keys } from '../api/queries';
 import { routeFor } from '../data/links';
 
@@ -28,9 +28,13 @@ import { routeFor } from '../data/links';
  */
 const SERVER_KEY = process.env.EXPO_PUBLIC_VAPID_PUBLIC_KEY ?? '';
 
-/** Which account this browser was last registered to, and when. */
+/**
+ * Which account this browser was last registered to, and when. Re-sent once a
+ * day: that is how the app hears that the push service has killed this
+ * browser's address (below), so a week meant a week without notifications.
+ */
 const REGISTERED_KEY = 'faithtribe.webPushRegistered';
-const REREGISTER_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const REREGISTER_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export type PushStatus = 'granted' | 'undetermined' | 'denied' | 'unsupported';
 
@@ -75,28 +79,59 @@ async function subscription(create: boolean): Promise<PushSubscription | null> {
 
 let signedIn: string | undefined;
 
-/** Tell the server how to reach this browser, when something has changed. */
-async function register(userId: string): Promise<void> {
-  try {
-    const current = await subscription(true);
-    const address = current?.toJSON();
-    if (!address?.endpoint || !address.keys?.p256dh || !address.keys.auth) return;
+/** Hand this browser's address to the server. */
+async function send(current: PushSubscription): Promise<string | null> {
+  const address = current.toJSON();
+  if (!address.endpoint || !address.keys?.p256dh || !address.keys.auth) return null;
+  await api.post('/notifications/push/', {
+    endpoint: address.endpoint,
+    p256dh: address.keys.p256dh,
+    auth: address.keys.auth,
+    user_agent: navigator.userAgent.slice(0, 300),
+  });
+  return address.endpoint;
+}
 
-    const mark = `${userId}|${address.endpoint}`;
+/** The registration under way, so a launch and a resume do not race. */
+let registering: Promise<void> | null = null;
+
+/** Tell the server how to reach this browser, when something has changed. */
+function register(userId: string): Promise<void> {
+  if (!registering) {
+    registering = registerNow(userId).finally(() => {
+      registering = null;
+    });
+  }
+  return registering;
+}
+
+async function registerNow(userId: string): Promise<void> {
+  try {
+    let current = await subscription(true);
+    if (!current) return;
+
+    const mark = (endpoint: string) => `${userId}|${endpoint}`;
     const last = localStorage.getItem(REGISTERED_KEY);
     if (last) {
       const at = Number(last.slice(last.lastIndexOf('@') + 1));
       const savedMark = last.slice(0, last.lastIndexOf('@'));
-      if (savedMark === mark && Date.now() - at < REREGISTER_AFTER_MS) return;
+      if (savedMark === mark(current.endpoint) && Date.now() - at < REREGISTER_AFTER_MS) return;
     }
 
-    await api.post('/notifications/push/', {
-      endpoint: address.endpoint,
-      p256dh: address.keys.p256dh,
-      auth: address.keys.auth,
-      user_agent: navigator.userAgent.slice(0, 300),
-    });
-    localStorage.setItem(REGISTERED_KEY, `${mark}@${Date.now()}`);
+    let endpoint: string | null;
+    try {
+      endpoint = await send(current);
+    } catch (err) {
+      // 410: the push service told the server this address is dead, but the
+      // browser kept it. Throw it away and make a new one, or this teen gets
+      // no notification again.
+      if (!(err instanceof ApiError) || err.status !== 410) throw err;
+      await current.unsubscribe();
+      current = await subscription(true);
+      if (!current) return;
+      endpoint = await send(current);
+    }
+    if (endpoint) localStorage.setItem(REGISTERED_KEY, `${mark(endpoint)}@${Date.now()}`);
   } catch {
     // Offline, or the server is down. The next visit tries again.
   }
@@ -160,7 +195,17 @@ export function usePushSync(userId: string | undefined, ready: boolean): void {
 
   useEffect(() => {
     signedIn = userId;
-    if (userId && readStatus() === 'granted') register(userId);
+    if (!userId) return;
+    const check = () => {
+      if (document.visibilityState === 'visible' && readStatus() === 'granted') register(userId);
+    };
+    check();
+    // An installed web app is mostly resumed, not reloaded: an iPhone keeps it
+    // for days. Checking only at launch, it would never reach the daily
+    // re-send that finds out the push service killed its address. The day
+    // limit inside `register` keeps this to one request a day.
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
   }, [userId]);
 
   useEffect(() => {

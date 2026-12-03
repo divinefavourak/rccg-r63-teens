@@ -413,6 +413,45 @@ class SubscriptionTests(TestCase):
         self.assertFalse(
             PushSubscription.objects.filter(user=user, is_active=True).exists())
 
+    def test_signing_back_in_reactivates_the_browser(self):
+        user = make_user()
+        subscribe(user)
+        services.unsubscribe(user, 'https://push.example/abc')
+
+        subscribe(user)
+
+        self.assertTrue(
+            PushSubscription.objects.filter(user=user, is_active=True).exists())
+
+    def test_an_endpoint_the_push_service_killed_is_never_revived(self):
+        """
+        The browser can keep offering a subscription the push service has
+        declared dead. Reviving it meant a 410 on the next push, retirement
+        again, and no notification ever reaching that teen.
+        """
+        user = make_user()
+        services.retire_subscription(subscribe(user))
+
+        with self.assertRaises(services.SubscriptionGone):
+            subscribe(user)
+        self.assertFalse(
+            PushSubscription.objects.filter(user=user, is_active=True).exists())
+
+    def test_the_api_tells_the_browser_to_make_a_new_one(self):
+        from rest_framework.test import APIClient
+
+        user = make_user()
+        services.retire_subscription(subscribe(user))
+        client = APIClient()
+        client.force_authenticate(user)
+
+        response = client.post('/api/v1/notifications/push/', {
+            'endpoint': 'https://push.example/abc', 'p256dh': 'key', 'auth': 'auth',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 410)
+        self.assertEqual(response.data['code'], 'subscription_gone')
+
 
 class InboxTests(DaytimeMixin, TestCase):
 
@@ -443,3 +482,39 @@ class InboxTests(DaytimeMixin, TestCase):
         services.send(self.other, NotificationType.SYSTEM, 'Theirs', 'B')
 
         self.assertEqual(services.inbox(self.user).count(), 0)
+
+
+@override_settings(VAPID_PRIVATE_KEY='private', VAPID_ADMIN_EMAIL='ops@example.com')
+class WebPushTtlTests(DaytimeMixin, TestCase):
+    """
+    pywebpush's default TTL is 0: the push service drops the message unless the
+    device is reachable that instant, and still answers 201. Phones asleep and
+    closed browsers never saw a thing.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.user = make_user()
+        self.subscription = subscribe(self.user)
+
+    def _ttl_for(self, notification_type):
+        from notifications import push
+
+        notification = services.send(self.user, notification_type, 'Hi', 'There')
+        with mock.patch('pywebpush.webpush') as webpush:
+            push.WebPushBackend().send(self.subscription, notification)
+        return webpush.call_args.kwargs['ttl']
+
+    def test_every_push_is_held_for_a_device_that_is_asleep(self):
+        for notification_type in NotificationType.values:
+            with self.subTest(notification_type):
+                Notification.objects.all().delete()
+                self.assertGreater(self._ttl_for(notification_type), 0)
+
+    def test_a_reminder_expires_the_same_day(self):
+        self.assertLessEqual(
+            self._ttl_for(NotificationType.HABIT_REMINDER), 6 * 60 * 60)
+
+    def test_a_receipt_waits_for_the_phone(self):
+        self.assertGreaterEqual(
+            self._ttl_for(NotificationType.TRANSACTIONAL), 24 * 60 * 60)
