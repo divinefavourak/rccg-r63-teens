@@ -307,7 +307,7 @@ The design is in [`docs/design/phase1-hierarchy-rbac.md`](docs/design/phase1-hie
 
 | Part | Host | How it deploys |
 |---|---|---|
-| API, database, Redis, Celery | A VPS, Docker Compose ([`deploy/`](deploy)) | By hand: `git pull`, build the image, run [`backend/release.sh`](backend/release.sh) (migrate, then a few safe-to-repeat repair commands), restart. Steps in [`docs/ops/11-vps-deployment.md`](docs/ops/11-vps-deployment.md). |
+| API, database, Redis, Celery | A VPS, Docker Compose ([`deploy/`](deploy)) | Automatically, when a merge to `main` changes `backend/` or `deploy/`. GitHub Actions runs [`deploy/deploy.sh`](deploy/deploy.sh) on the server. The script pulls, builds the image, runs [`backend/release.sh`](backend/release.sh) (migrate, then a few safe-to-repeat repair commands), restarts and checks the result. You can also run it from Actions → Deploy API. Steps in [`docs/ops/11-vps-deployment.md`](docs/ops/11-vps-deployment.md). |
 | Website and Console | Vercel, root `frontend` | Builds `main`. |
 | Web app | Vercel, root `mobile` | A second Vercel project. It is the app exported for the web. |
 | Android app | Expo EAS | Built on Expo, then copied into the R2 bucket with `npm run release`, so the download address never changes. Steps in [`mobile/README.md`](mobile/README.md#releasing-an-android-build). |

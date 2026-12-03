@@ -98,9 +98,19 @@ The new code has a bug, but the migrations applied cleanly and the data is intac
 in this release are additive (new apps, new nullable columns) — old code simply
 ignores the new tables and columns, so a code-only rollback is clean and fast.
 
+On the VPS, roll back on `main`, not on the server. The server deploys
+whatever is on `main` (`deploy/deploy.sh`), so an old commit checked out by
+hand gets replaced at the next merge. To roll back:
+
+1. On the bad pull request in GitHub, press **Revert**. This opens a new pull
+   request.
+2. Merge that pull request. The **Deploy API** workflow then deploys the
+   reverted code.
+
+No database action is needed.
+
 ```bash
-# Redeploy previous SHA via your platform. No database action needed.
-python manage.py verify_deployment    # confirm the old code is happy
+dc exec web python manage.py verify_deployment    # confirm the old code is happy
 ```
 
 This is the fastest, safest recovery and it loses no data.

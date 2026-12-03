@@ -2,6 +2,9 @@
 # beat, and Caddy in front for HTTPS. The website and the web app stay on
 # Vercel. Full procedure: docs/ops/11-vps-deployment.md.
 #
+# A merge to main deploys itself (deploy/deploy.sh, run by GitHub Actions).
+# By hand, the same steps are:
+#
 #   cd /srv/faithtribe
 #   docker compose -f deploy/docker-compose.yml build
 #   docker compose -f deploy/docker-compose.yml run --rm web ./release.sh

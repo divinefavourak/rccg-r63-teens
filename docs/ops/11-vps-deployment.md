@@ -34,13 +34,36 @@ alias dc='docker compose -f deploy/docker-compose.yml'
 
 ## Deploying a change
 
+**Merging to `main` deploys it.** When a merge changes `backend/` or
+`deploy/`, the **Deploy API** workflow (`.github/workflows/deploy-api.yml`)
+logs in to the server and runs `deploy/deploy.sh`. GitHub emails you if it
+fails. A merge that changes only the website or the app does not touch the
+server, because Vercel builds those.
+
+To deploy without a merge, use either of these:
+
+- In GitHub, go to **Actions → Deploy API → Run workflow**. This works in the
+  GitHub phone app too. Tick **force** to rebuild a commit that is already
+  live, for example after changing `deploy/.env`.
+- On the server, run `/srv/faithtribe/deploy/deploy.sh`, or
+  `deploy.sh force` to force a rebuild.
+
+`deploy.sh` does these steps in order, and stops at the first one that fails:
+
 ```bash
-git pull
-SENTRY_RELEASE=$(git rev-parse --short HEAD) dc build   # tags Sentry errors with the commit
-dc run --rm web ./release.sh     # migrate + the post-deploy commands
-dc up -d                         # replaces only containers whose image changed
-dc ps                            # all running, web healthy
+git fetch && git merge --ff-only origin/main   # refuses if the server has its own commits
+SENTRY_RELEASE=$(git rev-parse --short HEAD) dc build web worker   # tags Sentry errors with the commit
+dc run --rm -T web ./release.sh   # migrate + the post-deploy commands
+dc up -d                          # replaces only containers whose image changed
+dc up -d --force-recreate caddy   # only if deploy/Caddyfile changed
+# then waits up to 150 s for web to be healthy and checks that worker runs
 ```
+
+It keeps the last commit it deployed in `/var/lib/faithtribe/deployed`. If
+`main` has not moved since then, it does nothing. A failed deploy does not
+update that file, so the next run tries again. Only one deploy runs at a time;
+a second one waits for the first to finish. After a successful deploy it
+deletes the untagged images the build left behind.
 
 `release.sh` does what `build.sh` did on Render, minus installing packages and
 collecting static files (the image does both). It prints the email self-test
@@ -50,15 +73,56 @@ While `web` is recreated (about 10 seconds), Caddy holds incoming requests and
 retries them rather than failing them (`lb_try_duration` in the Caddyfile), so
 a deploy makes the app pause, not error.
 
-**If the pull changed `deploy/Caddyfile`**, `dc up -d` does not pick it up: the
+**Caddy and the Caddyfile:** `dc up -d` does not pick up a new Caddyfile. The
 file is mounted on its own, and `git pull` replaces it with a new file the
-running container cannot see. Recreate Caddy (its certificates are kept in the
-`caddy-data` volume, so none are fetched again):
+running container cannot see. So `deploy.sh` recreates Caddy whenever the
+Caddyfile changed. Its certificates are kept in the `caddy-data` volume, so
+none are fetched again. To check which version is live:
 
 ```bash
-dc up -d --force-recreate caddy
-dc exec caddy cat /etc/caddy/Caddyfile   # shows the new version
+dc exec caddy cat /etc/caddy/Caddyfile
 ```
+
+### Automatic deploys
+
+GitHub reaches the server with an SSH key that can do one thing: run
+`deploy.sh`.
+
+- **Private half:** stored as the repository secret `DEPLOY_SSH_KEY`, under
+  Settings → Secrets and variables → Actions.
+- **Public half:** in `/root/.ssh/authorized_keys`, locked to that one
+  command:
+
+```
+command="/srv/faithtribe/deploy/deploy.sh",restrict ssh-ed25519 AAAA… github-actions-deploy
+```
+
+`restrict` turns off a terminal, port forwarding and agent forwarding. The
+only word the client can pass is `force`; anything else is refused. So anyone
+holding a stolen copy of the key can only deploy what is already on `main`.
+
+The workflow pins the server's host key, so the runner never connects to a
+different machine. If the server is rebuilt, the host key changes: copy the new
+one into the `HOST_KEY` line of the workflow.
+
+Until `DEPLOY_SSH_KEY` exists, the workflow logs a notice and does nothing.
+
+**To set it up again**, for example on a new server, or to revoke the key and
+issue a new one, run these commands on any machine with `gh` logged in:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C github-actions-deploy -f deploy_key
+gh secret set DEPLOY_SSH_KEY < deploy_key
+ssh root@162.35.99.77 "echo 'command=\"/srv/faithtribe/deploy/deploy.sh\",restrict $(cat deploy_key.pub)' >> ~/.ssh/authorized_keys"
+rm deploy_key deploy_key.pub
+```
+
+To revoke a key, delete its line from `/root/.ssh/authorized_keys`. The line
+ends in `github-actions-deploy`.
+
+**InterServer's panel** (my.interserver.net) is for the machine, not the app.
+Use it to restart the server, reinstall it, or open the web console when SSH
+is locked out (see fail2ban below). It cannot deploy.
 
 ## Logs
 

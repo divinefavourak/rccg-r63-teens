@@ -1,0 +1,73 @@
+# Deploy the API to the VPS when main changes the backend.
+#
+# It logs in to the server over SSH and runs deploy/deploy.sh, which pulls
+# main, builds, runs release.sh (migrations), restarts and waits for web to be
+# healthy. The website and the web app are not involved: Vercel builds those.
+#
+# The key in DEPLOY_SSH_KEY can run deploy.sh and nothing else. Its public half
+# is in /root/.ssh/authorized_keys on the server as
+#   command="/srv/faithtribe/deploy/deploy.sh",restrict ssh-ed25519 … github-actions-deploy
+# so a leaked copy could only redeploy main. Set-up and how to revoke it:
+# docs/ops/11-vps-deployment.md, "Automatic deploys".
+#
+# To deploy by hand: Actions -> Deploy API -> Run workflow (works from the
+# GitHub phone app). Tick "force" to rebuild a commit that is already live.
+
+name: Deploy API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'deploy/**'
+      - '.github/workflows/deploy-api.yml'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and restart even if the server already runs this commit
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One deploy at a time, in order; a merge during a deploy waits its turn.
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # `secrets` cannot appear in a step's `if`; this can.
+      HAS_KEY: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+    steps:
+      - name: Run deploy.sh on the server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          MODE: ${{ inputs.force && 'force' || '' }}
+          # The server's own host key, so the runner talks to this machine
+          # only. Rebuilding the server changes it: replace this line.
+          HOST_KEY: 162.35.99.77 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDpPpHDdNOmEVsFHY4kKGyKuv+FqRrOrsHAfxZ73zBXC
+        run: |
+          if [ -z "$SSH_KEY" ]; then
+            echo "::notice::DEPLOY_SSH_KEY is not set; skipping. See docs/ops/11-vps-deployment.md."
+            exit 0
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 -o ConnectTimeout=20 \
+            root@162.35.99.77 "$MODE"
+
+      - name: Check the API from outside
+        if: env.HAS_KEY == 'true'
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            https://api.thefaithtribe.live/api/v1/today/)
+          echo "GET /api/v1/today/ -> $code"
+          [ "$code" = 200 ]
