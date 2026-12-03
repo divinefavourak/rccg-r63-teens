@@ -82,7 +82,7 @@ Motion has three jobs: orient (where did that come from?), acknowledge (did that
 
 - Every tap acknowledges within 100ms (state change, ripple, or skeleton).
 - Save action → icon fill + toast with Undo. Completion → checkmark draw-in + streak tick. Errors → inline, specific, recoverable (`06-user-flows.md` flow 25).
-- Haptics (where supported): one light tick for completion moments only. Sound: none, ever, outside media playback.
+- Haptics (where supported): one light tick for completion moments only. Sound: none, ever, outside media playback. The one exception to both is the streak moment (Motion, above): a light haptic and a rising tick for each step of its count, then a heavy haptic and a whoosh-and-chime when it lands. Its sound respects the phone's silent switch and stays quiet while a talk is playing.
 - Pull-to-refresh on feeds; the refresh indicator is the leaf motif — small identity moments compound.
 
 ## Loading states

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import Animated, {
@@ -18,7 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Ellipse, Path, RadialGradient, Stop } from 'react-native-svg';
 
-import { useReduceMotionPreference } from './Flame';
+import { useReduceMotionSetting } from './Flame';
 import { useStreakSounds } from './streakSounds';
 
 /**
@@ -38,7 +38,8 @@ import { useStreakSounds } from './streakSounds';
  *     the milestone, and Continue rise into place. Embers keep drifting up.
  *
  * It stays until Continue (or Android's back). A tap during the count skips
- * to the landing. With "reduce motion" on there is no count, shake, burst or
+ * to the landing. If the streak has not arrived after a few seconds it says
+ * done without a number, and still counts and lands if the streak comes later. With "reduce motion" on there is no count, shake, burst or
  * spring: the final state fades in with a still flame, and the one success
  * haptic stays.
  *
@@ -298,6 +299,15 @@ function Week({ days, ignite, still }: { days: number; ignite: SharedValue<numbe
 
 // ─── The moment ────────────────────────────────────────────────────────────
 
+type Phase = 'waiting' | 'counting' | 'landed' | 'fallback';
+
+/**
+ * A real `Modal`, so screen readers stay inside it (iOS and Android both treat
+ * it as its own window) and Android's back goes to `onRequestClose`. Nothing
+ * moves until the reduce-motion setting has been read, so someone who asked
+ * for less motion never sees the spring first. The setting is then fixed for
+ * this moment's life; switching it on mid-count only finishes the count.
+ */
 export function DoneCelebration({
   streak,
   onDone,
@@ -306,16 +316,58 @@ export function DoneCelebration({
   streak: number | null;
   onDone: () => void;
 }) {
-  const still = useReduceMotionPreference();
+  const setting = useReduceMotionSetting();
+  const stillAtOpen = useRef<boolean | null>(null);
+  if (stillAtOpen.current == null && setting != null) stillAtOpen.current = setting;
+  const controls = useRef<{ back: () => void } | null>(null);
+
+  return (
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={() => controls.current?.back()}
+    >
+      {stillAtOpen.current == null ? null : (
+        <Moment
+          streak={streak}
+          onDone={onDone}
+          still={stillAtOpen.current}
+          stillNow={setting ?? stillAtOpen.current}
+          controls={controls}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function Moment({
+  streak,
+  onDone,
+  still,
+  stillNow,
+  controls,
+}: {
+  streak: number | null;
+  onDone: () => void;
+  still: boolean;
+  stillNow: boolean;
+  controls: React.MutableRefObject<{ back: () => void } | null>;
+}) {
   const sounds = useStreakSounds();
   const days = streak != null && streak > 0 ? streak : null;
 
+  /**
+   * waiting → counting → landed, or waiting → fallback when the streak never
+   * comes. A streak that arrives after the fallback still counts and lands.
+   */
+  const [phase, setPhase] = useState<Phase>('waiting');
   /** The number on screen while counting. */
   const [shown, setShown] = useState(0);
-  const [landed, setLanded] = useState(false);
-  const [gaveUp, setGaveUp] = useState(false);
   const skip = useRef<(() => void) | null>(null);
-  const done = landed || gaveUp;
+  const done = phase === 'landed' || phase === 'fallback';
 
   const scrim = useEntrance(0, 220);
   const flameIn = useSharedValue(0);
@@ -340,18 +392,26 @@ export function DoneCelebration({
   }, [flameIn, still]);
 
   // The streak usually arrives a moment after opening (Today is fetched again
-  // once the reading is marked). If it never does, say done and move on.
+  // once the reading is marked). If it has not come by now, say done anyway.
   useEffect(() => {
     if (days != null) return;
-    const timer = setTimeout(() => setGaveUp(true), GIVE_UP_MS);
+    const timer = setTimeout(() => setPhase((p) => (p === 'waiting' ? 'fallback' : p)), GIVE_UP_MS);
     return () => clearTimeout(timer);
   }, [days]);
 
-  // 2. Count up from 0 once the streak is known. Keyed on the streak only:
-  //    `landed` flipping at the end must not restart it.
+  // When it does come, count — even if the fallback is already showing.
   useEffect(() => {
     if (days == null) return;
+    setPhase((p) => (p === 'waiting' || p === 'fallback' ? 'counting' : p));
+  }, [days]);
+
+  // 2. The count, from 0 up. Runs only in the counting phase, so landing (or a
+  //    later change of setting) never starts it again.
+  useEffect(() => {
+    if (phase !== 'counting' || days == null) return;
     const target = days;
+    // Hide the fallback line while counting; the landing brings the rest back.
+    after.value = withTiming(0, { duration: 160, ...TIMING });
     // The number shows as the count starts, once the flame has landed.
     numberIn.value = still
       ? withTiming(1, { duration: 200, ...TIMING })
@@ -364,7 +424,7 @@ export function DoneCelebration({
       skip.current = null;
       build.value = 1;
       setShown(target);
-      setLanded(true);
+      setPhase('landed');
     };
     if (still) {
       finish();
@@ -409,43 +469,49 @@ export function DoneCelebration({
       cancelAnimationFrame(raf);
       skip.current = null;
     };
-  }, [days, still, build, tick, numberIn, sounds]);
+  }, [phase, days, still, after, build, tick, numberIn, sounds]);
 
-  // 3. The landing (or, with no streak, a quiet "done").
+  // Reduce motion switched on mid-count: finish it now.
   useEffect(() => {
-    if (!done) return;
-    if (landed) {
+    if (stillNow) skip.current?.();
+  }, [stillNow]);
+
+  // 3. The landing, or the quiet "done" of the fallback.
+  useEffect(() => {
+    if (phase === 'landed') {
       buzz('land');
       sounds.land();
       AccessibilityInfo.announceForAccessibility(`Done for today. ${days}-day streak.`);
-    } else {
+      if (!still) {
+        slam.value = withSequence(
+          withTiming(1, { duration: 90, ...TIMING }),
+          withSpring(0, { damping: 6, stiffness: 240, reduceMotion: NEVER }),
+        );
+        flare.value = withSequence(
+          withTiming(1, { duration: 120, ...TIMING }),
+          withTiming(0, { duration: 700, easing: EASE_IN_OUT, reduceMotion: NEVER }),
+        );
+        shake.value = withSequence(
+          ...[1, -1, 0.7, -0.6, 0.35, -0.2, 0].map((v) =>
+            withTiming(v, { duration: 45, easing: Easing.linear, reduceMotion: NEVER }),
+          ),
+        );
+        burst.value = withTiming(1, { duration: 820, easing: Easing.out(Easing.quad), reduceMotion: NEVER });
+        wave1.value = withTiming(1, { duration: 700, ...TIMING });
+        wave2.value = withDelay(140, withTiming(1, { duration: 800, ...TIMING }), NEVER);
+        ignite.value = withDelay(220, withSpring(1, POP_SPRING), NEVER);
+      } else {
+        ignite.value = withTiming(1, { duration: 240, ...TIMING });
+      }
+    } else if (phase === 'fallback') {
       AccessibilityInfo.announceForAccessibility('Done for today.');
-    }
-    if (landed && !still) {
-      slam.value = withSequence(
-        withTiming(1, { duration: 90, ...TIMING }),
-        withSpring(0, { damping: 6, stiffness: 240, reduceMotion: NEVER }),
-      );
-      flare.value = withSequence(
-        withTiming(1, { duration: 120, ...TIMING }),
-        withTiming(0, { duration: 700, easing: EASE_IN_OUT, reduceMotion: NEVER }),
-      );
-      shake.value = withSequence(
-        ...[1, -1, 0.7, -0.6, 0.35, -0.2, 0].map((v) =>
-          withTiming(v, { duration: 45, easing: Easing.linear, reduceMotion: NEVER }),
-        ),
-      );
-      burst.value = withTiming(1, { duration: 820, easing: Easing.out(Easing.quad), reduceMotion: NEVER });
-      wave1.value = withTiming(1, { duration: 700, ...TIMING });
-      wave2.value = withDelay(140, withTiming(1, { duration: 800, ...TIMING }), NEVER);
-      ignite.value = withDelay(220, withSpring(1, POP_SPRING), NEVER);
     } else {
-      ignite.value = withTiming(1, { duration: 240, ...TIMING });
+      return;
     }
     after.value = withDelay(still ? 0 : 260, withTiming(1, { duration: 380, ...TIMING }), NEVER);
-    // Runs once, when the count lands or the wait gives up.
+    // Runs on each change of phase; the shared values are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [done]);
+  }, [phase]);
 
   const dismiss = useCallback(() => {
     leave.value = withTiming(0, { duration: LEAVE_MS, ...TIMING }, (finished) => {
@@ -453,15 +519,18 @@ export function DoneCelebration({
     });
   }, [leave, onDone]);
 
-  // Android's back: skip the count first, then leave.
+  // Android's back (via the Modal): skip the count first, then leave.
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (skip.current) skip.current();
-      else dismiss();
-      return true;
-    });
-    return () => sub.remove();
-  }, [dismiss]);
+    controls.current = {
+      back: () => {
+        if (skip.current) skip.current();
+        else if (done) dismiss();
+      },
+    };
+    return () => {
+      controls.current = null;
+    };
+  }, [controls, dismiss, done]);
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: scrim.value * leave.value }));
   const stageStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value * 9 }] }));
@@ -493,6 +562,9 @@ export function DoneCelebration({
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}>
+      {/* Centred when there is room; scrolls when there is not (a short split-
+          screen pane, large text), so Continue is always reachable. */}
+      <ScrollView bounces={false} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       {/* A tap anywhere during the count skips to the landing. */}
       <Pressable onPress={() => skip.current?.()} accessible={false} style={styles.fill}>
         <Text style={styles.kicker} accessibilityRole="header">
@@ -574,13 +646,15 @@ export function DoneCelebration({
           </Pressable>
         </Animated.View>
       </Pressable>
+      </ScrollView>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  scrim: { backgroundColor: 'rgba(16,10,6,0.96)', zIndex: 50 },
-  fill: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 },
+  scrim: { backgroundColor: 'rgba(16,10,6,0.96)' },
+  scroll: { flexGrow: 1 },
+  fill: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 },
   kicker: {
     fontFamily: 'Inter_700Bold',
     fontSize: 13,

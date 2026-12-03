@@ -28,8 +28,10 @@ const FLAME = require('../../assets/flame.webp');
  * to do with what the person chose, and silently killed this animation
  * everywhere. `AccessibilityInfo` reads the setting itself.
  */
-export function useReduceMotionPreference(): boolean {
-  const [enabled, setEnabled] = useState(false);
+export function useReduceMotionSetting(): boolean | null {
+  // null until the setting has been read: a caller that must not move before
+  // it knows (the streak moment) waits on this; most just treat it as false.
+  const [enabled, setEnabled] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -41,6 +43,7 @@ export function useReduceMotionPreference(): boolean {
       .catch(() => {
         // Unavailable on this platform: assume motion is fine, which is the
         // behaviour the design asks for by default.
+        if (!cancelled) setEnabled(false);
       });
 
     const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setEnabled);
@@ -51,6 +54,11 @@ export function useReduceMotionPreference(): boolean {
   }, []);
 
   return enabled;
+}
+
+/** The same preference, with "not read yet" treated as no preference. */
+export function useReduceMotionPreference(): boolean {
+  return useReduceMotionSetting() ?? false;
 }
 
 interface FlameProps {

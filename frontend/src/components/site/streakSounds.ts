@@ -6,21 +6,31 @@
 
   Web Audio rather than <audio> elements: a tick has to start on the frame the
   number changes, and an <audio> element can lag or drop when restarted fast.
-  Browsers only let audio start after the person has interacted with the page,
-  so the context is created and unlocked on their first tap or click.
+
+  Browsers only let audio start after a gesture that grants "activation": a
+  mouse press, a key, or the END of a touch (pointerup), not its start. So the
+  context is resumed on each of those until it is running, and the files are
+  fetched once, on the first of them, whichever it is.
 */
 
 const TICK_URLS = Array.from({ length: 8 }, (_, i) => `/sounds/tick-${i}.wav`);
 const LAND_URL = '/sounds/land.wav';
+/** How late a cue may still play if its file is still arriving (ms). A late tick sounds wrong. */
+const TICK_PATIENCE = 120;
+const LAND_PATIENCE = 1500;
 
 let ctx: AudioContext | null = null;
-let ticks: AudioBuffer[] = [];
-let land: AudioBuffer | null = null;
-let loading = false;
+/** By index, so one file that fails does not silence the rest. */
+const ticks: (AudioBuffer | undefined)[] = [];
+let land: AudioBuffer | undefined;
+/** The one load job: started once, shared by every gesture and every cue. */
+let assets: Promise<void> | null = null;
+let listening = false;
 
 const context = (): AudioContext | null => {
     if (ctx) return ctx;
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const Ctor =
+        window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return null;
     ctx = new Ctor();
     return ctx;
@@ -28,44 +38,97 @@ const context = (): AudioContext | null => {
 
 const load = async (url: string, audio: AudioContext) => {
     const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: ${res.status}`);
     return audio.decodeAudioData(await res.arrayBuffer());
 };
 
-/** Fetch and decode the sounds, and unlock audio on the next tap or click. */
-export const warmStreakSounds = () => {
-    if (loading || typeof window === 'undefined') return;
-    loading = true;
-    const unlock = () => {
-        const audio = context();
-        if (!audio) return;
-        audio.resume().catch(() => {});
-        Promise.all(TICK_URLS.map((u) => load(u, audio)))
-            .then((buffers) => {
-                ticks = buffers;
-            })
-            .catch(() => {});
-        load(LAND_URL, audio)
-            .then((buffer) => {
-                land = buffer;
-            })
-            .catch(() => {});
-    };
-    window.addEventListener('pointerdown', unlock, { once: true, capture: true });
-    window.addEventListener('keydown', unlock, { once: true, capture: true });
+const loadAssets = (audio: AudioContext) =>
+    (assets ??= Promise.allSettled([
+        ...TICK_URLS.map((url, i) =>
+            load(url, audio).then((buffer) => {
+                ticks[i] = buffer;
+            }),
+        ),
+        load(LAND_URL, audio).then((buffer) => {
+            land = buffer;
+        }),
+    ]).then(() => undefined));
+
+const EVENTS = ['pointerdown', 'pointerup', 'keydown'] as const;
+
+const stopListening = () => {
+    EVENTS.forEach((type) => window.removeEventListener(type, unlock, true));
+    listening = false;
 };
 
-const play = (buffer: AudioBuffer | null | undefined, volume: number) => {
-    if (!buffer || !ctx || ctx.state !== 'running') return;
-    const source = ctx.createBufferSource();
-    const gain = ctx.createGain();
+function unlock(event: Event) {
+    // A touch only grants activation when it ends; its pointerdown would be refused.
+    if (event.type === 'pointerdown' && (event as PointerEvent).pointerType !== 'mouse') return;
+    const audio = context();
+    if (!audio) return stopListening();
+    loadAssets(audio);
+    audio
+        .resume()
+        .then(() => {
+            if (audio.state === 'running') stopListening();
+        })
+        .catch(() => {});
+}
+
+/** Fetch and decode the sounds, and unlock audio on the next gesture that allows it. */
+export const warmStreakSounds = () => {
+    if (listening || typeof window === 'undefined' || ctx?.state === 'running') return;
+    listening = true;
+    EVENTS.forEach((type) => window.addEventListener(type, unlock, true));
+};
+
+const start = (audio: AudioContext, buffer: AudioBuffer, volume: number) => {
+    const source = audio.createBufferSource();
+    const gain = audio.createGain();
     gain.gain.value = volume;
     source.buffer = buffer;
-    source.connect(gain).connect(ctx.destination);
+    source.connect(gain).connect(audio.destination);
     source.start();
 };
 
-/** One step of the count; `progress` (0–1) picks how high the note is. */
-export const playTick = (progress: number) =>
-    play(ticks[Math.min(ticks.length - 1, Math.floor(progress * ticks.length))], 0.6);
+/**
+ * Play a cue now, or as soon as its file and the audio context are ready,
+ * unless that is more than `patience` ms late.
+ */
+const play = (pick: () => AudioBuffer | undefined, volume: number, patience: number) => {
+    const audio = ctx;
+    if (!audio) return;
+    const asked = performance.now();
+    const go = () => {
+        const buffer = pick();
+        if (!buffer) return;
+        const inTime = () => performance.now() - asked <= patience;
+        if (audio.state === 'running') {
+            if (inTime()) start(audio, buffer, volume);
+            return;
+        }
+        audio
+            .resume()
+            .then(() => {
+                if (audio.state === 'running' && inTime()) start(audio, buffer, volume);
+            })
+            .catch(() => {});
+    };
+    if (pick()) go();
+    else assets?.then(go);
+};
 
-export const playLand = () => play(land, 0.9);
+/** The note for this point in the count, or the nearest one that loaded. */
+const tickFor = (progress: number) => () => {
+    const want = Math.min(TICK_URLS.length - 1, Math.floor(progress * TICK_URLS.length));
+    for (let d = 0; d < TICK_URLS.length; d++) {
+        const buffer = ticks[want - d] ?? ticks[want + d];
+        if (buffer) return buffer;
+    }
+    return undefined;
+};
+
+/** One step of the count; `progress` (0–1) picks how high the note is. */
+export const playTick = (progress: number) => play(tickFor(progress), 0.6, TICK_PATIENCE);
+
+export const playLand = () => play(() => land, 0.9, LAND_PATIENCE);

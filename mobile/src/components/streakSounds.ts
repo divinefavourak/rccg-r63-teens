@@ -30,10 +30,15 @@ const LAND = require('../../assets/sounds/land.wav');
 
 type Players = { ticks: AudioPlayer[]; land: AudioPlayer };
 
+/** A sound is a nicety: a failure here (iOS can refuse the session) must never stop the count. */
 function restart(player: AudioPlayer, volume: number) {
-  player.volume = volume;
-  player.seekTo(0).catch(() => {});
-  player.play();
+  try {
+    player.volume = volume;
+    player.seekTo(0).catch(() => {});
+    player.play();
+  } catch {
+    // Carry on in silence.
+  }
 }
 
 export function useStreakSounds() {
@@ -43,15 +48,23 @@ export function useStreakSounds() {
   useEffect(() => {
     // Decided once, when the moment opens.
     if (media.player.playing) return;
-    setAudioModeAsync({ playsInSilentMode: false, interruptionMode: 'mixWithOthers', shouldPlayInBackground: false }).catch(
-      () => {},
-    );
-    const loaded: Players = { ticks: TICKS.map((s) => createAudioPlayer(s)), land: createAudioPlayer(LAND) };
-    players.current = loaded;
+    let closed = false;
+    let loaded: Players | null = null;
+    // No sound until the silent-respecting mode is in place: if switching
+    // fails, the media mode (which plays on silent) is still on, so stay quiet.
+    setAudioModeAsync({ playsInSilentMode: false, interruptionMode: 'mixWithOthers', shouldPlayInBackground: false })
+      .then(() => {
+        if (closed) return;
+        loaded = { ticks: TICKS.map((s) => createAudioPlayer(s)), land: createAudioPlayer(LAND) };
+        players.current = loaded;
+      })
+      .catch(() => {});
     return () => {
+      closed = true;
       players.current = null;
-      loaded.ticks.forEach((p) => p.remove());
-      loaded.land.remove();
+      loaded?.ticks.forEach((p) => p.remove());
+      loaded?.land.remove();
+      // Put the media mode back however setup ended, even mid-way.
       setAudioModeAsync(MEDIA_AUDIO_MODE).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
