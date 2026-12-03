@@ -1,7 +1,9 @@
 # The API image. One image runs the web server, the Celery worker and Celery
 # beat; deploy/docker-compose.yml picks which by overriding the command.
 #
-#   docker compose -f deploy/docker-compose.yml build
+# Built by GitHub Actions (.github/workflows/deploy-api.yml) and pushed to
+# ghcr.io/divinefavourak/faithtribe-api; the server only pulls it. To build
+# one locally: docker build -t faithtribe-api backend
 #
 # See docs/ops/11-vps-deployment.md.
 
@@ -40,7 +42,7 @@ RUN useradd --create-home --uid 1000 app \
 USER app
 
 # The commit this image was built from, so Sentry ties each error to a
-# release (deploy: `SENTRY_RELEASE=$(git rev-parse --short HEAD) dc build`).
+# release. The deploy workflow passes the short commit as a build argument.
 # Last, so a new commit only changes this layer and nothing above is rebuilt.
 ARG SENTRY_RELEASE=
 ENV SENTRY_RELEASE=${SENTRY_RELEASE}

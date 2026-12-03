@@ -109,6 +109,15 @@ hand gets replaced at the next merge. To roll back:
 
 No database action is needed.
 
+**Faster, while the revert builds:** every build of `main` stays in GHCR as
+`:sha-<full commit>`, so the server can run an older one straight away.
+
+1. On the server, add `API_TAG=sha-<the last good commit>` to `deploy/.env`.
+2. Run `dc up -d`.
+3. Once the revert is merged and deployed, delete the `API_TAG` line and run
+   `dc up -d` again. While it is set, every deploy keeps running that old
+   build.
+
 ```bash
 dc exec web python manage.py verify_deployment    # confirm the old code is happy
 ```

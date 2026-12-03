@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Run once after each deploy on the VPS, before the new containers serve
-# traffic:
-#
-#   docker compose -f deploy/docker-compose.yml run --rm web ./release.sh
+# Run on every deploy on the VPS, before the new containers serve traffic.
+# The `release` service in deploy/docker-compose.yml runs it, and web and
+# worker wait for it to finish, so `docker compose up -d` always runs it first.
 #
 # The same steps as build.sh, without installing packages or collecting static
 # files: the image already did both. build.sh stays for Render until Render is

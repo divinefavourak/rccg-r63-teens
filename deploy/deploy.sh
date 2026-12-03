@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Deploy whatever is on main: pull, build, migrate, restart, check.
+# Deploy whatever is on main: pull the code and the image, migrate, restart,
+# check.
 #
 #   /srv/faithtribe/deploy/deploy.sh          # deploy if main has moved on
 #   /srv/faithtribe/deploy/deploy.sh force    # rebuild and restart regardless
 #
 # GitHub Actions runs it on every merge that touches the backend
 # (.github/workflows/deploy-api.yml), through an SSH key that can run this and
-# nothing else. Running it by hand on the server does the same thing.
+# nothing else, after it has built and pushed the image. Running it by hand on
+# the server does the same thing, with the newest image GitHub has built.
 # docs/ops/11-vps-deployment.md, "Deploying a change".
 #
 # Everything is inside main(), so bash has read the whole script before the
@@ -54,19 +56,29 @@ main() {
   fi
   echo "Deploying $short: $(git log -1 --format=%s)"
 
-  say "Building"
-  SENTRY_RELEASE="$short" dc build web worker
+  # GitHub builds the image (deploy-api.yml); this server never does. Only the
+  # app image is pulled: pulling postgres or caddy here could restart them for
+  # a patch release nobody asked for.
+  say "Pulling the API image"
+  dc pull --quiet web
 
-  say "Migrating (release.sh)"
-  dc run --rm -T web ./release.sh   # -T: over SSH there is no terminal
+  # The `release` service (backend/release.sh: migrations and the post-deploy
+  # commands) runs to the end first; web and worker wait for it. If it fails,
+  # `up` stops before touching them and the old web keeps serving.
+  say "Migrating and restarting"
+  if ! dc up -d; then
+    echo "up failed. release.sh said:" >&2
+    dc logs --no-log-prefix --tail 40 release >&2 || true
+    exit 1
+  fi
+  dc logs --no-log-prefix --tail 6 release
 
-  say "Restarting"
-  dc up -d
   # The Caddyfile is mounted on its own, so a new version needs Caddy
-  # recreated. Its certificates live in a volume and are kept.
+  # recreated. Its certificates live in a volume and are kept. --no-deps, or
+  # Compose would walk caddy -> web -> release and run release.sh again.
   if [ -n "$last" ] && ! git diff --quiet "$last" "$head" -- deploy/Caddyfile; then
     say "Caddyfile changed: recreating caddy"
-    dc up -d --force-recreate caddy
+    dc up -d --no-deps --force-recreate caddy
   fi
 
   say "Waiting for web to report healthy"

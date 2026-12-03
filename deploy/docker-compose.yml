@@ -2,13 +2,13 @@
 # beat, and Caddy in front for HTTPS. The website and the web app stay on
 # Vercel. Full procedure: docs/ops/11-vps-deployment.md.
 #
-# A merge to main deploys itself (deploy/deploy.sh, run by GitHub Actions).
-# By hand, the same steps are:
+# The API image is built by GitHub Actions and pulled from GHCR; this server
+# never builds it. A merge to main deploys itself (deploy/deploy.sh, run by
+# .github/workflows/deploy-api.yml). By hand, or the panel's Redeploy:
 #
 #   cd /srv/faithtribe
-#   docker compose -f deploy/docker-compose.yml build
-#   docker compose -f deploy/docker-compose.yml run --rm web ./release.sh
-#   docker compose -f deploy/docker-compose.yml up -d
+#   docker compose -f deploy/docker-compose.yml pull web
+#   docker compose -f deploy/docker-compose.yml up -d    # runs release.sh first
 #
 # Secrets live in deploy/.env (copied from deploy/.env.example, mode 600, never
 # committed). Only Caddy publishes ports; Postgres, Redis and gunicorn are
@@ -23,12 +23,13 @@ x-logging: &logging
     max-file: "3"
 
 x-app: &app
-  build:
-    context: ../backend
-    args:
-      # Sentry's release: `SENTRY_RELEASE=$(git rev-parse --short HEAD) dc build`.
-      SENTRY_RELEASE: ${SENTRY_RELEASE:-}
-  image: faithtribe-api:latest
+  # No `build:` here on purpose. The VPS panel's Redeploy runs
+  # `pull --ignore-buildable`, which skips any service that can be built, so a
+  # build section would make it redeploy the old image. The image carries its
+  # Sentry release (the short commit), set when GitHub builds it.
+  # API_TAG pins one build, for a rollback: API_TAG=sha-<full commit> in
+  # deploy/.env, then `dc up -d`. Empty means the newest build of main.
+  image: ghcr.io/divinefavourak/faithtribe-api:${API_TAG:-latest}
   env_file: .env
   restart: unless-stopped
   logging: *logging
@@ -37,8 +38,26 @@ x-app: &app
       condition: service_healthy
     redis:
       condition: service_healthy
+    release:
+      condition: service_completed_successfully
 
 services:
+  # Migrations and the post-deploy commands (backend/release.sh), run to the
+  # end before web and worker start. Every `up` runs it again, which is the
+  # point: whoever deploys, this script, the panel or a person, cannot skip
+  # the migrations. If it fails, `up` stops and the old web keeps serving.
+  # `restart: "no"`, so a reboot does not run it; Docker restarts web and
+  # worker on their own.
+  release:
+    <<: *app
+    command: ["./release.sh"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   db:
     # Same major version as Neon (17.12 on 2026-11-18), so a dump from there
     # restores here without surprises.
