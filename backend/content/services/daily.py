@@ -144,18 +144,76 @@ def ensure_daily_challenge(devotional):
     if existing.exists():
         return existing.filter(is_active=True).order_by('-created_at').first()
 
-    action = ' '.join((devotional.action_point or '').split())
+    action = _one_line(devotional.action_point)
     if not action:
         return None
 
-    title = action
-    if len(title) > CHALLENGE_TITLE_LENGTH:
-        # Cut at a word, and say that it was cut. The whole of it is in the
-        # description.
-        title = title[:CHALLENGE_TITLE_LENGTH - 1].rsplit(' ', 1)[0].rstrip(' ,;:') + '…'
     return DailyChallenge.objects.create(
-        title=title, description=action, challenge_date=devotional.date,
+        title=_challenge_title(action), description=action, challenge_date=devotional.date,
     )
+
+
+def _one_line(text):
+    return ' '.join((text or '').split())
+
+
+def _challenge_title(action):
+    # Cut at a word, and say that it was cut. The whole of it is in the
+    # description.
+    if len(action) <= CHALLENGE_TITLE_LENGTH:
+        return action
+    return action[:CHALLENGE_TITLE_LENGTH - 1].rsplit(' ', 1)[0].rstrip(' ,;:') + '…'
+
+
+def resync_derived_rows(devotional, before):
+    """
+    Carry an edit to a devotional's text into the rows that were copied from it.
+
+    The Verse of the Day and the day's challenge are their own rows, made once
+    from `memory_verse_*` and `action_point` (`ensure_primary_memory_verse`,
+    `ensure_daily_challenge`). Correcting a devotional after it went out, such
+    as a scrape that brought in the wrong day's reading, changed the reading but
+    left Today showing the old verse and the old challenge.
+
+    `before` holds those three fields as they were before the edit. A row is
+    rewritten only while it still says what the old text said, so a verse or a
+    challenge someone set by hand is left alone.
+    """
+    from profiles.models import DailyChallenge
+
+    old_reference = (before.get('memory_verse_passage') or '').strip()
+    old_text = (before.get('memory_verse_content') or '').strip()
+    reference = (devotional.memory_verse_passage or '').strip()
+    text = (devotional.memory_verse_content or '').strip()
+    if (reference, text) != (old_reference, old_text) and reference and text:
+        verse = primary_memory_verse(devotional)
+        if verse is None:
+            ensure_primary_memory_verse(devotional)
+        elif verse.reference_display.strip() == old_reference:
+            verse.reference_display = reference[:255]
+            verse.text_override = text
+            # The links pointed at the old passage.
+            verse.start_verse = None
+            verse.end_verse = None
+            verse.translation = None
+            verse.save()
+
+    old_action = _one_line(before.get('action_point'))
+    action = _one_line(devotional.action_point)
+    if action != old_action and devotional.status == Devotional.Status.PUBLISHED:
+        derived = DailyChallenge.objects.filter(
+            challenge_date=devotional.date, description=old_action,
+        ) if old_action else DailyChallenge.objects.none()
+        if derived.exists():
+            if action:
+                for challenge in derived:
+                    challenge.title = _challenge_title(action)
+                    challenge.description = action
+                    challenge.save()
+            else:
+                derived.delete()
+        else:
+            ensure_daily_challenge(devotional)
 
 
 def validate_publishable(devotional):

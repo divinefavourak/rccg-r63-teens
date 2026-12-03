@@ -1019,9 +1019,17 @@ def scrape_and_save_devotional(
             # A row someone has already moved through review keeps its status.
             if existing.status != Devotional.Status.DRAFT:
                 data.pop('status', None)
+            from content.services.daily import resync_derived_rows
+            before = {
+                field: getattr(existing, field)
+                for field in ('memory_verse_passage', 'memory_verse_content', 'action_point')
+            }
             for field, value in data.items():
                 setattr(existing, field, value)
             existing.save()
+            # A re-scrape that corrects the day carries the new verse and Action
+            # Point through to the Verse of the Day and the challenge.
+            resync_derived_rows(existing, before)
             devotional = existing
             logger.info(f"Updated existing devotional for {target_date}")
         else:

@@ -138,11 +138,11 @@ export const DevotionalPreview = ({
         item ? (
           <>
             {/*
-              Editing is gated on content.manage and on the item still being
-              editable — once published, changing it silently under teens who
-              have already read it is a different action from writing it.
+              Editing needs content.manage. A published one can be edited too:
+              a scrape can bring in the wrong day's reading, and the fix has to
+              be possible from here. The editor says plainly that it is live.
             */}
-            {onEdit && can('content.manage') && item.status !== 'published' && (
+            {onEdit && can('content.manage') && (
               <Btn
                 variant="secondary"
                 onClick={() => onEdit({ id: item.id, date })}

@@ -137,6 +137,15 @@ export const DevotionalEditor = ({
   */
   const needsFetch = Boolean(devotional?.id && devotional?.content === undefined);
   const [loading, setLoading] = useState(needsFetch);
+  /**
+   * Whether the form holds the whole record. Only then may a field left empty
+   * be sent as empty, which is how a section is cleared. If the record failed
+   * to load, the empty fields are unknown, not cleared, and are left out.
+   */
+  const [complete, setComplete] = useState(!needsFetch);
+  const [status, setStatus] = useState(devotional?.status);
+  /** Already out to teens: saving changes what they read, at once. */
+  const live = editing && status === 'published';
 
   useEffect(() => {
     if (!needsFetch) return;
@@ -156,6 +165,8 @@ export const DevotionalEditor = ({
           }
           return next;
         });
+        if (typeof data.status === 'string') setStatus(data.status);
+        setComplete(true);
         if (typeof data.cover_image === 'string' && data.cover_image) {
           setExistingCover(data.cover_image);
         }
@@ -216,12 +227,13 @@ export const DevotionalEditor = ({
     return words ? Math.max(1, Math.round(words / 200)) : 0;
   }, [form.content]);
 
-  const save = async (status: 'draft' | 'in_review') => {
+  const save = async (next: 'draft' | 'in_review') => {
     setBusy(true);
     setErrors({});
     try {
-      // Send only what was filled in. Posting '' for every optional field would
-      // overwrite existing content with blanks on an edit.
+      // On an edit, an empty field is sent only when the whole record loaded:
+      // then it was cleared on purpose. Otherwise only what was filled in goes,
+      // so a failed load cannot blank the devotional.
       //
       // The status is never written from here on an edit: saving a published
       // devotional must not quietly turn it back into a draft. A new one starts
@@ -229,7 +241,7 @@ export const DevotionalEditor = ({
       const existingId = devotional?.id ?? createdId;
       const payload: Record<string, unknown> = existingId ? {} : { status: 'draft' };
       for (const [k, v] of Object.entries(form)) {
-        if (typeof v === 'string' && v.trim() === '' && editing) continue;
+        if (typeof v === 'string' && v.trim() === '' && editing && !complete) continue;
         payload[k] = v;
       }
 
@@ -259,7 +271,7 @@ export const DevotionalEditor = ({
       // which is the fact the two-person rule turns on; writing
       // `status: in_review` directly would leave that blank and let the author
       // approve their own work.
-      if (status === 'in_review') {
+      if (next === 'in_review') {
         await api.post(`/content/devotionals/${id}/submit_for_review/`);
       }
 
@@ -293,10 +305,25 @@ export const DevotionalEditor = ({
   return (
     <Modal
       title={editing ? `Edit ${devotional?.title || 'devotional'}` : 'New devotional'}
-      subtitle="One day, one verse, one message. The memory verse becomes the Verse of the Day."
+      subtitle={
+        live
+          ? 'This devotional is published. Saving changes it in the app and on the website straight away, and the memory verse and challenge follow it.'
+          : 'One day, one verse, one message. The memory verse becomes the Verse of the Day.'
+      }
       onClose={onClose}
       width={680}
       footer={
+        live ? (
+          <>
+            <Btn variant="ghost" onClick={onClose}>
+              Cancel
+            </Btn>
+            {/* It stays published: the status is never sent on an edit. */}
+            <Btn variant="primary" disabled={!ready || busy || loading} onClick={() => save('draft')}>
+              {busy ? 'Saving…' : 'Save changes'}
+            </Btn>
+          </>
+        ) : (
         <>
           <Btn variant="ghost" onClick={onClose}>
             Cancel
@@ -314,6 +341,7 @@ export const DevotionalEditor = ({
             {busy ? 'Saving…' : 'Submit for review'}
           </Btn>
         </>
+        )
       }
     >
       {loading && (
