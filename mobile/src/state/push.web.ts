@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { api, request } from '../api/client';
+import { ApiError, api, request } from '../api/client';
 import { keys } from '../api/queries';
 import { routeFor } from '../data/links';
 
@@ -28,9 +28,13 @@ import { routeFor } from '../data/links';
  */
 const SERVER_KEY = process.env.EXPO_PUBLIC_VAPID_PUBLIC_KEY ?? '';
 
-/** Which account this browser was last registered to, and when. */
+/**
+ * Which account this browser was last registered to, and when. Re-sent once a
+ * day: that is how the app hears that the push service has killed this
+ * browser's address (below), so a week meant a week without notifications.
+ */
 const REGISTERED_KEY = 'faithtribe.webPushRegistered';
-const REREGISTER_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const REREGISTER_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export type PushStatus = 'granted' | 'undetermined' | 'denied' | 'unsupported';
 
@@ -75,28 +79,47 @@ async function subscription(create: boolean): Promise<PushSubscription | null> {
 
 let signedIn: string | undefined;
 
+/** Hand this browser's address to the server. */
+async function send(current: PushSubscription): Promise<string | null> {
+  const address = current.toJSON();
+  if (!address.endpoint || !address.keys?.p256dh || !address.keys.auth) return null;
+  await api.post('/notifications/push/', {
+    endpoint: address.endpoint,
+    p256dh: address.keys.p256dh,
+    auth: address.keys.auth,
+    user_agent: navigator.userAgent.slice(0, 300),
+  });
+  return address.endpoint;
+}
+
 /** Tell the server how to reach this browser, when something has changed. */
 async function register(userId: string): Promise<void> {
   try {
-    const current = await subscription(true);
-    const address = current?.toJSON();
-    if (!address?.endpoint || !address.keys?.p256dh || !address.keys.auth) return;
+    let current = await subscription(true);
+    if (!current) return;
 
-    const mark = `${userId}|${address.endpoint}`;
+    const mark = (endpoint: string) => `${userId}|${endpoint}`;
     const last = localStorage.getItem(REGISTERED_KEY);
     if (last) {
       const at = Number(last.slice(last.lastIndexOf('@') + 1));
       const savedMark = last.slice(0, last.lastIndexOf('@'));
-      if (savedMark === mark && Date.now() - at < REREGISTER_AFTER_MS) return;
+      if (savedMark === mark(current.endpoint) && Date.now() - at < REREGISTER_AFTER_MS) return;
     }
 
-    await api.post('/notifications/push/', {
-      endpoint: address.endpoint,
-      p256dh: address.keys.p256dh,
-      auth: address.keys.auth,
-      user_agent: navigator.userAgent.slice(0, 300),
-    });
-    localStorage.setItem(REGISTERED_KEY, `${mark}@${Date.now()}`);
+    let endpoint: string | null;
+    try {
+      endpoint = await send(current);
+    } catch (err) {
+      // 410: the push service told the server this address is dead, but the
+      // browser kept it. Throw it away and make a new one, or this teen gets
+      // no notification again.
+      if (!(err instanceof ApiError) || err.status !== 410) throw err;
+      await current.unsubscribe();
+      current = await subscription(true);
+      if (!current) return;
+      endpoint = await send(current);
+    }
+    if (endpoint) localStorage.setItem(REGISTERED_KEY, `${mark(endpoint)}@${Date.now()}`);
   } catch {
     // Offline, or the server is down. The next visit tries again.
   }

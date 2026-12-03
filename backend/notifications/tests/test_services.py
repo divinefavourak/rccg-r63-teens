@@ -413,6 +413,45 @@ class SubscriptionTests(TestCase):
         self.assertFalse(
             PushSubscription.objects.filter(user=user, is_active=True).exists())
 
+    def test_signing_back_in_reactivates_the_browser(self):
+        user = make_user()
+        subscribe(user)
+        services.unsubscribe(user, 'https://push.example/abc')
+
+        subscribe(user)
+
+        self.assertTrue(
+            PushSubscription.objects.filter(user=user, is_active=True).exists())
+
+    def test_an_endpoint_the_push_service_killed_is_never_revived(self):
+        """
+        The browser can keep offering a subscription the push service has
+        declared dead. Reviving it meant a 410 on the next push, retirement
+        again, and no notification ever reaching that teen.
+        """
+        user = make_user()
+        services.retire_subscription(subscribe(user))
+
+        with self.assertRaises(services.SubscriptionGone):
+            subscribe(user)
+        self.assertFalse(
+            PushSubscription.objects.filter(user=user, is_active=True).exists())
+
+    def test_the_api_tells_the_browser_to_make_a_new_one(self):
+        from rest_framework.test import APIClient
+
+        user = make_user()
+        services.retire_subscription(subscribe(user))
+        client = APIClient()
+        client.force_authenticate(user)
+
+        response = client.post('/api/v1/notifications/push/', {
+            'endpoint': 'https://push.example/abc', 'p256dh': 'key', 'auth': 'auth',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 410)
+        self.assertEqual(response.data['code'], 'subscription_gone')
+
 
 class InboxTests(DaytimeMixin, TestCase):
 
