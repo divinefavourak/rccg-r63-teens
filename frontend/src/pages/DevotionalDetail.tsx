@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { m } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -11,6 +11,7 @@ import SitePage, { CARD, Section } from '../components/site/SitePage';
 import PageHeader from '../components/site/PageHeader';
 import { NextLinks } from '../components/site/ContentBlocks';
 import SiteButton from '../components/site/SiteButton';
+import DoneCelebration from '../components/site/DoneCelebration';
 import { IN_VIEW, fadeUp, stagger } from '../components/site/motion';
 import { articleLd } from '../../seo/schema.mjs';
 import { devotionalDescription, devotionalTitle } from '../../seo/site.mjs';
@@ -36,6 +37,9 @@ const DevotionalDetail = () => {
     const [loaded, setLoaded] = useState<{ id: string; devotional: Devotional } | null>(null);
     const devotional = loaded && loaded.id === id ? loaded.devotional : null;
     const [isRead, setIsRead] = useState(false);
+    /** The short celebration after "Mark as read". */
+    const [celebrating, setCelebrating] = useState(false);
+    const endCelebration = useCallback(() => setCelebrating(false), []);
     const [isLiked, setIsLiked] = useState(false);
     const [likesCount, setLikesCount] = useState(0);
     const [streak, setStreak] = useState<{ streak_days: number; total_read: number } | null>(null);
@@ -80,11 +84,8 @@ const DevotionalDetail = () => {
             const { data } = await api.post(`/content/devotionals/${id}/mark_read/`);
             setIsRead(true);
             setStreak({ streak_days: data.streak_days, total_read: data.total_read });
-            toast.success(
-                data.streak_days > 1
-                    ? `${data.streak_days}-day streak. Keep it going!`
-                    : 'Marked as read. Come back tomorrow to start a streak.',
-            );
+            // The celebration says it now; a toast on top would say it twice.
+            setCelebrating(true);
         } catch (error) {
             console.error(error);
             toast.error('Could not mark as read');
@@ -364,6 +365,12 @@ const DevotionalDetail = () => {
                     ]}
                 />
             </m.div>
+
+            <DoneCelebration
+                open={celebrating}
+                streak={streak?.streak_days || null}
+                onClose={endCelebration}
+            />
         </SitePage>
     );
 };

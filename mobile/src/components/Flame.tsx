@@ -28,7 +28,7 @@ const FLAME = require('../../assets/flame.webp');
  * to do with what the person chose, and silently killed this animation
  * everywhere. `AccessibilityInfo` reads the setting itself.
  */
-function useReduceMotionPreference(): boolean {
+export function useReduceMotionPreference(): boolean {
   const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {

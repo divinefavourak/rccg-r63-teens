@@ -11,6 +11,7 @@ import {
   useToday,
 } from '../src/api/queries';
 import type { DevotionalDetail } from '../src/api/types';
+import { DoneCelebration } from '../src/components/DoneCelebration';
 import { Icon } from '../src/components/Icon';
 import { useAuth } from '../src/state/auth';
 import { Drawing, Object3D } from '../src/ui/art';
@@ -54,6 +55,8 @@ export default function DevotionalScreen() {
   const markRead = useMarkDevotionalRead();
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  /** The short celebration after "Mark as done". */
+  const [celebrating, setCelebrating] = useState(false);
 
   const devotional = query.data;
   /** Where the Bible's back button returns to. */
@@ -82,8 +85,14 @@ export default function DevotionalScreen() {
     // A guest cannot keep a streak, so finishing is the moment to offer an
     // account — after the reading, never in front of it.
     if (isGuest) setSheetOpen(true);
-    else markRead.mutate(devotionalId);
+    else markRead.mutate(devotionalId, { onSuccess: () => setCelebrating(true) });
   }, [devotionalId, isGuest, markRead]);
+
+  // The streak only once Today has been fetched again with this reading in it:
+  // before that it is yesterday's number, and showing it would be wrong.
+  const streakAfter =
+    isTodays && today.data?.devotional_completed ? (today.data.streak?.current_length ?? null) : null;
+  const endCelebration = useCallback(() => setCelebrating(false), []);
 
   // No id in the link and today's has not loaded yet: still loading, not broken.
   const waiting = query.isPending && (!!devotionalId || today.isPending);
@@ -280,6 +289,8 @@ export default function DevotionalScreen() {
           className="w-full"
         />
       </Sheet>
+
+      {celebrating && <DoneCelebration streak={streakAfter} onDone={endCelebration} />}
     </View>
   );
 }

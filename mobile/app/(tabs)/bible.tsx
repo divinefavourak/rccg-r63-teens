@@ -363,25 +363,50 @@ export default function BibleScreen() {
   }, [selected, setHighlight]);
 
   // ── Rows ────────────────────────────────────────────────────────────────
+  const stateOf = useCallback(
+    (verse: BibleVerse): VerseState =>
+      selected?.id === verse.id
+        ? 'selected'
+        : focus && verse.number >= focus.start && verse.number <= focus.end
+          ? 'focus'
+          : 'plain',
+    [selected, focus],
+  );
+  /**
+   * Which wash a verse sits in, so neighbours in the same one join into a
+   * single band: a passage opened from the devotional reads as one block, not
+   * a stack of separate cards. The teen's own highlight wins over the passage
+   * wash, as it does in the row; a chosen verse stands alone.
+   */
+  const bandOf = useCallback(
+    (verse: BibleVerse | undefined): string | null => {
+      if (!verse) return null;
+      const state = stateOf(verse);
+      if (state === 'selected') return null;
+      const mark = marked.get(verse.id);
+      if (mark) return `mark:${mark}`;
+      return state === 'focus' ? 'focus' : null;
+    },
+    [stateOf, marked],
+  );
   const renderVerse = useCallback(
-    ({ item }: { item: BibleVerse }) => (
-      <VerseRow
-        verse={item}
-        state={
-          selected?.id === item.id
-            ? 'selected'
-            : focus && item.number >= focus.start && item.number <= focus.end
-              ? 'focus'
-              : 'plain'
-        }
-        saved={savedAs.has(item.id)}
-        mark={marked.get(item.id)}
-        fontSize={reader.fontSize}
-        tok={tok}
-        onPress={setSelected}
-      />
-    ),
-    [selected, focus, savedAs, marked, reader.fontSize, tok],
+    ({ item, index }: { item: BibleVerse; index: number }) => {
+      const band = bandOf(item);
+      return (
+        <VerseRow
+          verse={item}
+          state={stateOf(item)}
+          joinUp={!!band && bandOf(verses[index - 1]) === band}
+          joinDown={!!band && bandOf(verses[index + 1]) === band}
+          saved={savedAs.has(item.id)}
+          mark={marked.get(item.id)}
+          fontSize={reader.fontSize}
+          tok={tok}
+          onPress={setSelected}
+        />
+      );
+    },
+    [verses, bandOf, stateOf, savedAs, marked, reader.fontSize, tok],
   );
 
   const header = (
@@ -437,7 +462,7 @@ export default function BibleScreen() {
 
   const offline = passage.isError && !!passage.data;
   const contentStyle = {
-    gap: 16,
+    gap: VERSE_GAP,
     paddingHorizontal: 20,
     // Room for the notebook that breaks out of the top of the chapter card.
     paddingTop: 24,
@@ -811,6 +836,36 @@ const ChapterHero = memo(function ChapterHero({
   );
 });
 
+/** Space between verses. A band of joined verses paints across it. */
+const VERSE_GAP = 16;
+/** How far a wash reaches past the words, without moving them. */
+const WASH_X = 8;
+const WASH_Y = 4;
+
+type VerseState = 'plain' | 'selected' | 'focus';
+
+/**
+ * The wash behind a highlighted or focused verse. Joined to the verse above
+ * or below in the same wash, it squares that edge off and, downwards, paints
+ * across the gap between them, so a run of verses is one band. Negative
+ * margins carry the colour past the text; the words themselves never move.
+ */
+function washStyle(color: string, radius: number, joinUp: boolean, joinDown: boolean) {
+  return {
+    backgroundColor: color,
+    marginHorizontal: -WASH_X,
+    paddingHorizontal: WASH_X,
+    marginTop: joinUp ? 0 : -WASH_Y,
+    paddingTop: joinUp ? 0 : WASH_Y,
+    marginBottom: joinDown ? -VERSE_GAP : -WASH_Y,
+    paddingBottom: joinDown ? VERSE_GAP : WASH_Y,
+    borderTopLeftRadius: joinUp ? 0 : radius,
+    borderTopRightRadius: joinUp ? 0 : radius,
+    borderBottomLeftRadius: joinDown ? 0 : radius,
+    borderBottomRightRadius: joinDown ? 0 : radius,
+  };
+}
+
 /**
  * One verse. Memoised so that choosing a verse re-renders the two rows whose
  * state changed, not the whole chapter.
@@ -818,6 +873,8 @@ const ChapterHero = memo(function ChapterHero({
 const VerseRow = memo(function VerseRow({
   verse,
   state,
+  joinUp,
+  joinDown,
   saved,
   mark,
   fontSize,
@@ -826,7 +883,10 @@ const VerseRow = memo(function VerseRow({
 }: {
   verse: BibleVerse;
   /** `selected` has its action sheet open; `focus` is where a link landed. */
-  state: 'plain' | 'selected' | 'focus';
+  state: VerseState;
+  /** The verse above / below is in the same wash: join into one band. */
+  joinUp: boolean;
+  joinDown: boolean;
   saved: boolean;
   /** The teen's own highlight on this verse, if any. */
   mark?: HighlightColor;
@@ -850,10 +910,9 @@ const VerseRow = memo(function VerseRow({
         selected
           ? { backgroundColor: POP.amber, borderRadius: 20, padding: 12 }
           : mark
-            ? // The wash reaches a little past the words, without moving them.
-              { backgroundColor: tok.marks[mark], borderRadius: 10, marginHorizontal: -8, paddingHorizontal: 8 }
+            ? washStyle(tok.marks[mark], 10, joinUp, joinDown)
             : state === 'focus'
-              ? { backgroundColor: tok.highlight, borderRadius: 12 }
+              ? washStyle(tok.highlight, 12, joinUp, joinDown)
               : undefined
       }
     >
