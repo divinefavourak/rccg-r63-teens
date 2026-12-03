@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { m } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -11,6 +11,7 @@ import SitePage, { CARD, Section } from '../components/site/SitePage';
 import PageHeader from '../components/site/PageHeader';
 import { NextLinks } from '../components/site/ContentBlocks';
 import SiteButton from '../components/site/SiteButton';
+import DoneCelebration from '../components/site/DoneCelebration';
 import { IN_VIEW, fadeUp, stagger } from '../components/site/motion';
 import { articleLd } from '../../seo/schema.mjs';
 import { devotionalDescription, devotionalTitle } from '../../seo/site.mjs';
@@ -36,6 +37,16 @@ const DevotionalDetail = () => {
     const [loaded, setLoaded] = useState<{ id: string; devotional: Devotional } | null>(null);
     const devotional = loaded && loaded.id === id ? loaded.devotional : null;
     const [isRead, setIsRead] = useState(false);
+    /** The short celebration after "Mark as read", and the day it shows. */
+    const [celebrating, setCelebrating] = useState(false);
+    const [celebrationDay, setCelebrationDay] = useState<number | null>(null);
+    /**
+     * The reading this visit marked as read. The page's first `my_reads`
+     * request can answer after `mark_read` does; when it does, its older
+     * "not read" and streak must not undo what the teen just did.
+     */
+    const justRead = useRef<string | null>(null);
+    const endCelebration = useCallback(() => setCelebrating(false), []);
     const [isLiked, setIsLiked] = useState(false);
     const [likesCount, setLikesCount] = useState(0);
     const [streak, setStreak] = useState<{ streak_days: number; total_read: number } | null>(null);
@@ -60,8 +71,9 @@ const DevotionalDetail = () => {
             api.get('/content/devotionals/my_reads/')
                 .then(({ data }) => {
                     if (cancelled) return;
-                    setIsRead(Boolean(data.read_ids?.includes(id)));
                     setIsLiked(Boolean(data.like_ids?.includes(id)));
+                    if (justRead.current === id) return;
+                    setIsRead(Boolean(data.read_ids?.includes(id)));
                     setStreak({ streak_days: data.streak_days, total_read: data.total_read });
                 })
                 .catch(() => {
@@ -78,13 +90,13 @@ const DevotionalDetail = () => {
         if (!devotional || isRead) return;
         try {
             const { data } = await api.post(`/content/devotionals/${id}/mark_read/`);
+            justRead.current = id ?? null;
             setIsRead(true);
             setStreak({ streak_days: data.streak_days, total_read: data.total_read });
-            toast.success(
-                data.streak_days > 1
-                    ? `${data.streak_days}-day streak. Keep it going!`
-                    : 'Marked as read. Come back tomorrow to start a streak.',
-            );
+            // The celebration says it now; a toast on top would say it twice.
+            // Its day comes from this answer, not from whatever state says later.
+            setCelebrationDay(data.streak_days || null);
+            setCelebrating(true);
         } catch (error) {
             console.error(error);
             toast.error('Could not mark as read');
@@ -364,6 +376,12 @@ const DevotionalDetail = () => {
                     ]}
                 />
             </m.div>
+
+            <DoneCelebration
+                open={celebrating}
+                streak={celebrationDay}
+                onClose={endCelebration}
+            />
         </SitePage>
     );
 };
