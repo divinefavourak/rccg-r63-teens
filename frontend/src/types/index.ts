@@ -58,6 +58,8 @@ export interface User {
   date_joined?: string;
   last_login?: string | null;
   profile_picture?: string | null;
+  /** False for an account made with Google or a code: a delete is confirmed by typing DELETE. */
+  has_password?: boolean;
   bio?: string;
   email_notifications?: boolean;
   sms_notifications?: boolean;

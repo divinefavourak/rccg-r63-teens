@@ -78,6 +78,12 @@ interface AuthValue {
   /** Re-read the account card after the profile screen changed it. */
   refreshUser: () => Promise<void>;
   signOut: () => Promise<void>;
+  /**
+   * Delete the account for good, then forget it on this phone. Confirmed with
+   * the password, or with the word DELETE for an account that has none.
+   * Rejects with the server's sentence (wrong password) and keeps the session.
+   */
+  deleteAccount: (confirmation: { password: string } | { confirm: 'DELETE' }) => Promise<void>;
   /** Set while a sign-in request is in flight. */
   pending: boolean;
   /** Last sign-in failure, as a sentence fit to show a teen. */
@@ -552,6 +558,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     startClean();
   }, [setUser, startClean]);
 
+  const deleteAccount = useCallback(
+    async (confirmation: { password: string } | { confirm: 'DELETE' }) => {
+      await api.post('/auth/me/delete/', confirmation);
+      // The account is gone, and with it its tokens and this phone's push
+      // registration, so nothing is sent back: there is no session to end.
+      sessionEpoch.current += 1;
+      await clearTokens();
+      setUser(null);
+      startClean();
+    },
+    [setUser, startClean],
+  );
+
   const clearError = useCallback(() => setError(null), []);
 
   const value = useMemo<AuthValue>(
@@ -570,13 +589,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       completeGoogleRedirect,
       refreshUser,
       signOut,
+      deleteAccount,
       pending,
       error,
       clearError,
     }),
     [user, ready, signIn, startSignUp, completeSignUp, requestLoginCode, signInWithCode,
      signInWithGoogle, googleSignupDetails, completeGoogleSignup, completeGoogleRedirect,
-     refreshUser, signOut, pending, error, clearError],
+     refreshUser, signOut, deleteAccount, pending, error, clearError],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

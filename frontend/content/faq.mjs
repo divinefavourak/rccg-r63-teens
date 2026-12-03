@@ -56,8 +56,8 @@ export const FAQ_TOPICS = [
       },
       {
         q: 'How do I delete my account?',
-        a: `Email ${SITE.contact.email} from the address on your account and ask us to delete it. We will remove your personal details. A parent or guardian can also ask for you.`,
-        link: { label: 'Read the privacy notice', to: '/privacy' },
+        a: `In the app, go to Me, then Settings, then Delete account. On the website, sign in and open Settings, then Delete account. It happens straight away and cannot be undone. A ticket you have paid for still works. If you cannot sign in, email ${SITE.contact.email} from the address on your account. A parent or guardian can also ask for you.`,
+        link: { label: 'Delete my account', to: '/dashboard/settings#delete-account' },
       },
     ],
   },

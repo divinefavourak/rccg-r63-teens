@@ -77,7 +77,7 @@ This is a gate, not a guideline. Every unchecked item is a launch blocker unless
 
 - [ ] NDPR/Nigeria DPA review with counsel complete: lawful bases documented, records of processing maintained, DPO/contact designated (`13-community.md`).
 - [ ] Privacy notice published in plain teen-readable language; consent capture at signup implemented as counsel directs (including guardian consent handling for minors).
-- [ ] Data-subject rights workflows functional: export, correction, deletion (tested end-to-end; deletion verified to erase/anonymize within the defined window).
+- [ ] Data-subject rights workflows functional: export, correction, deletion (tested end-to-end; deletion verified to erase/anonymize within the defined window). Self-service deletion is built (`07-feature-specifications.md` §1, immediate); export is not.
 - [ ] Data minimization audit: every collected field justified; no third-party trackers/ad-tech SDKs present.
 - [ ] Breach response plan documented with notification timelines.
 - [ ] Under-13 signup block verified.

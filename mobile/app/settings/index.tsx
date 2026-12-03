@@ -234,6 +234,12 @@ export default function SettingsScreen() {
               loading={leaving}
               className="w-full"
             />
+            <Button
+              label="Delete account"
+              variant="tertiary"
+              onPress={() => router.push('/settings/delete-account')}
+              className="w-full"
+            />
           </>
         )}
 

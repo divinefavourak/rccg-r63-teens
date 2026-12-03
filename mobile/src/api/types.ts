@@ -30,6 +30,11 @@ export interface AuthUser {
   zone?: string | null;
   area?: string | null;
   parish?: string | null;
+  /**
+   * False for an account made with Google or a code, which never set a
+   * password: deleting it is confirmed by typing DELETE instead.
+   */
+  has_password?: boolean;
 }
 
 export interface LoginResponse {
