@@ -22,7 +22,7 @@ Gamification in a discipleship product is spiritually dangerous if done careless
 
 - A streak = consecutive days with ≥1 *spiritual action* (devotional completed, chapter read, journey step, challenge, verse review ✧ — the Progress system, `07-feature-specifications.md` #8).
 - **Streak reset UX:** a reset shows the *new beginning*, not the loss: "Day 1 — fresh start" with warm copy; the previous streak is preserved in Progress as "longest streak" (history is honored, not erased).
-- Streak milestones (7, 14, 30, 60, 100, 365) trigger one gentle celebration each (`09-design-principles.md` motion rules) and a private milestone in Recognition.
+- Every completed day plays the streak moment (`09-design-principles.md`): the count-up to today's number, with its own line at the milestones (7, 14, 30, 60, 100, 365), which also add a private milestone in Recognition.
 - The streak flame/leaf on Today is small and warm — a companion, not a taskmaster.
 
 ## Streak reminder strategy

@@ -1,6 +1,7 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import * as Haptics from 'expo-haptics';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -11,108 +12,127 @@ import Animated, {
   withDelay,
   withRepeat,
   withSequence,
+  withSpring,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Circle, Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, Path, RadialGradient, Stop } from 'react-native-svg';
 
 import { useReduceMotionPreference } from './Flame';
+import { useStreakSounds } from './streakSounds';
 
 /**
- * The moment after "Mark as done": the flame catches.
+ * The streak moment after "Mark as done". Meant to be felt, not glanced at.
  *
- * `06-user-flows.md` flow 5 and the celebration rules in
- * `09-design-principles.md`: warm amber, eased with no springs, never blocking
- * (any tap ends it), and no confetti storms. In order:
+ * The user's call (2026-12-03): after the launch, this is the one other place
+ * motion is allowed to be a show (`09-design-principles.md`). In order:
  *
- *  1. A warm glow blooms on the dark scrim, over a soft bed of coals.
- *  2. The flame catches: it grows up from its base (not from its centre), the
- *     way a real fire takes, and keeps burning (an animated WebP loop).
- *  3. "Done for today" rises into place, then the streak pill.
- *  4. The streak rolls over, yesterday's day sliding up and out as today's
- *     comes in, and at that moment the flame flares once and a ring breathes
- *     out of it. The growth the teen just earned is what the motion shows.
- *  5. Embers drift up for as long as it stays; the glow breathes with the fire.
+ *  1. The screen goes dark and warm; the flame drops in on a spring over its
+ *     coals, under "DONE FOR TODAY".
+ *  2. Once the streak is known, the number COUNTS UP from 0 to today's streak:
+ *     fast, then slowing for the last few, each tick a pulse of the number and
+ *     a light haptic, the flame and its glow growing as the count climbs.
+ *  3. On the last number it slams in: a heavy haptic, the screen shakes, the
+ *     flame flares, sparks burst out and two shockwaves roll away.
+ *  4. "day streak", this week's days (today's circle catches fire), a line for
+ *     the milestone, and Continue rise into place. Embers keep drifting up.
  *
- * It leaves by itself after about 3.5 seconds, or at a tap. With "reduce
- * motion" on, the same card fades in and out with a still flame and no embers.
+ * It stays until Continue (or Android's back). A tap during the count skips
+ * to the landing. With "reduce motion" on there is no count, shake, burst or
+ * spring: the final state fades in with a still flame, and the one success
+ * haptic stays.
  *
- * The artwork is the design kit's animated fire (`assets/fire-celebrate.webp`,
- * 240px, 26 frames at 24fps, real alpha), the same flame `Flame.tsx` shows at
- * streak size.
+ * Sound (`streakSounds.ts`): a rising tick for each step of the count and a
+ * whoosh-and-chime on landing. It respects the silent switch, and stays quiet
+ * while a talk is playing.
  */
 const FIRE = require('../../assets/fire-celebrate.webp');
 
 const EASE_OUT = Easing.out(Easing.cubic);
 const EASE_IN_OUT = Easing.inOut(Easing.sin);
-
-/** How long it stays before leaving by itself. */
-const HOLD_MS = 3400;
-/** If the streak turns up late, it still gets this long on screen after rolling. */
-const AFTER_ROLL_MS = 1700;
-const LEAVE_MS = 280;
-/** The number rolls over (and the flame flares) no sooner than this after opening… */
-const ROLL_AT = 1000;
-/** …and never sooner than this after the streak pill appears. */
-const ROLL_AFTER_PILL = 560;
-
-/** The flame is drawn into the bottom of its square frame, so it grows from there. */
-const FLAME = 168;
-const STAGE_W = 300;
-const STAGE_H = 236;
-/** The glow sits on the body of the flame, a little below the middle of its frame. */
-const GLOW = 300;
-const GLOW_CY = STAGE_H - FLAME * 0.42;
-/** Where embers leave the flame. */
-const EMBER_Y = STAGE_H - FLAME * 0.5;
-
 /**
- * Reanimated's default (`ReduceMotion.System`) finishes a timing at once when
- * the system asks for less motion, and on Android that is also any phone in
- * battery saver, which would cut even the fades. Motion here is gated by the
- * person's own setting instead (`still`): transforms are switched off there,
- * and the fades always run.
+ * Reanimated's default (`ReduceMotion.System`) also cuts animation on any
+ * Android phone in battery saver. Motion here is gated by the person's own
+ * setting (`still`) instead.
  */
-const TIMING = { easing: EASE_OUT, reduceMotion: ReduceMotion.Never } as const;
+const NEVER = ReduceMotion.Never;
+const TIMING = { easing: EASE_OUT, reduceMotion: NEVER } as const;
+const POP_SPRING = { damping: 9, stiffness: 170, mass: 0.9, reduceMotion: NEVER } as const;
+
+/** The count waits for the flame to land, then runs for longer the higher it goes (ms). */
+const COUNT_START = 520;
+const countDuration = (n: number) => Math.min(1800, 700 + n * 110);
+/** If the streak never arrives, stop waiting and just say done. */
+const GIVE_UP_MS = 4500;
+const LEAVE_MS = 260;
+
+const FLAME = 176;
+const STAGE_W = 320;
+const STAGE_H = 230;
+const GLOW = 340;
+const GLOW_CY = STAGE_H - FLAME * 0.42;
+/** Where embers and sparks leave the flame. */
+const FLAME_CY = STAGE_H - FLAME * 0.45;
+
+const FIRE_COLOURS = ['#FFD166', '#FFB347', '#FF8C42', '#FFE8A3', '#FF6B35'];
+const MILESTONES = new Set([7, 14, 30, 60, 100, 365]);
+
+/** The line under the week, in the voice of `11-content-strategy.md`. */
+function message(days: number): string {
+  if (days === 1) return 'Day one. Every fire starts with a spark.';
+  if (days === 7) return 'A whole week! God sees it. 🌱';
+  if (MILESTONES.has(days)) return `${days} days of showing up. God sees it. 🌱`;
+  return 'Come back tomorrow to keep it burning.';
+}
+
+// ─── Haptics ───────────────────────────────────────────────────────────────
+
+/** Haptics on phones; `navigator.vibrate` where the PWA has it (Android browsers). */
+function buzz(kind: 'tick' | 'land') {
+  if (Platform.OS === 'web') {
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+    nav?.vibrate?.(kind === 'tick' ? 6 : [40, 50, 70]);
+    return;
+  }
+  if (kind === 'tick') {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  } else {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {}), 130);
+  }
+}
+
+// ─── Small pieces ──────────────────────────────────────────────────────────
 
 /** A 0 → 1 value that starts after `delay` ms and takes `duration` ms. */
 function useEntrance(delay: number, duration: number): SharedValue<number> {
   const progress = useSharedValue(0);
   useEffect(() => {
-    progress.value = withDelay(delay, withTiming(1, { duration, ...TIMING }), ReduceMotion.Never);
+    progress.value = withDelay(delay, withTiming(1, { duration, ...TIMING }), NEVER);
   }, [progress, delay, duration]);
   return progress;
 }
 
-/** A value that sweeps 0 → 1 → 0 forever, for the glow's breathing. */
-function useBreath(delay: number, period: number, run: boolean): SharedValue<number> {
-  const breath = useSharedValue(0);
-  useEffect(() => {
-    if (!run) return;
-    breath.value = withDelay(
-      delay,
-      withRepeat(
-        withTiming(1, { duration: period / 2, easing: EASE_IN_OUT, reduceMotion: ReduceMotion.Never }),
-        -1,
-        true,
-        undefined,
-        ReduceMotion.Never,
-      ),
-      ReduceMotion.Never,
-    );
-    return () => cancelAnimation(breath);
-  }, [breath, delay, period, run]);
-  return breath;
+function dot(size: number, color: string) {
+  return {
+    position: 'absolute' as const,
+    left: STAGE_W / 2 - size / 2,
+    top: FLAME_CY - size / 2,
+    width: size,
+    height: size,
+    borderRadius: size / 2,
+    backgroundColor: color,
+    // A touch of bloom on iOS; Android ignores coloured shadows on views.
+    shadowColor: color,
+    shadowOpacity: 0.9,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 0 },
+  };
 }
 
-// ─── Embers ────────────────────────────────────────────────────────────────
-
 type EmberSpec = {
-  /** Start, across from the flame's centre line (dp). */
   x: number;
-  /** How far up it drifts before it is gone. */
   rise: number;
-  /** Side-to-side wander, and where in that wander it starts. */
   sway: number;
   phase: number;
   size: number;
@@ -121,41 +141,38 @@ type EmberSpec = {
   duration: number;
 };
 
-/** Fire colours only: these are sparks off the flame, not party confetti. */
-const EMBERS: EmberSpec[] = [
-  { x: -14, rise: 170, sway: 10, phase: 0.0, size: 5, color: '#FFD166', delay: 380, duration: 1700 },
-  { x: 18, rise: 150, sway: 12, phase: 2.1, size: 4, color: '#FF9F43', delay: 520, duration: 1500 },
-  { x: -30, rise: 130, sway: 8, phase: 4.0, size: 3, color: '#FFE8A3', delay: 700, duration: 1400 },
-  { x: 4, rise: 190, sway: 14, phase: 1.2, size: 4, color: '#FFB347', delay: 860, duration: 1900 },
-  { x: 32, rise: 140, sway: 9, phase: 3.3, size: 3, color: '#FFD166', delay: 1000, duration: 1550 },
-  { x: -22, rise: 175, sway: 13, phase: 5.1, size: 4, color: '#FF8C42', delay: 1180, duration: 1800 },
-  { x: 12, rise: 125, sway: 7, phase: 0.7, size: 3, color: '#FFE8A3', delay: 1340, duration: 1350 },
-  { x: -6, rise: 160, sway: 11, phase: 2.8, size: 5, color: '#FFB347', delay: 1500, duration: 1650 },
-];
+const EMBERS: EmberSpec[] = Array.from({ length: 10 }, (_, i) => ({
+  x: ((i * 37) % 70) - 35,
+  rise: 140 + ((i * 53) % 70),
+  sway: 7 + ((i * 5) % 9),
+  phase: i * 1.3,
+  size: 3 + (i % 3),
+  color: FIRE_COLOURS[i % FIRE_COLOURS.length],
+  delay: 300 + i * 170,
+  duration: 1300 + ((i * 211) % 700),
+}));
 
+/** Embers off the flame, looping for as long as the moment stays. */
 const Ember = memo(function Ember({ x, rise, sway, phase, size, color, delay, duration }: EmberSpec) {
   const t = useSharedValue(0);
   useEffect(() => {
     t.value = withDelay(
       delay,
       withRepeat(
-        withTiming(1, { duration, easing: Easing.out(Easing.quad), reduceMotion: ReduceMotion.Never }),
+        withTiming(1, { duration, easing: Easing.out(Easing.quad), reduceMotion: NEVER }),
         -1,
         false,
         undefined,
-        ReduceMotion.Never,
+        NEVER,
       ),
-      ReduceMotion.Never,
+      NEVER,
     );
     return () => cancelAnimation(t);
   }, [t, delay, duration]);
-
   const style = useAnimatedStyle(() => {
     const p = t.value;
-    // In quickly, burn for a while, then cool away well before the top.
-    const opacity = p < 0.12 ? p / 0.12 : p < 0.5 ? 1 : Math.max(0, 1 - (p - 0.5) / 0.5);
     return {
-      opacity,
+      opacity: p < 0.12 ? p / 0.12 : p < 0.5 ? 1 : Math.max(0, 1 - (p - 0.5) / 0.5),
       transform: [
         { translateX: x + Math.sin(p * Math.PI * 2 + phase) * sway },
         { translateY: -rise * p },
@@ -163,7 +180,45 @@ const Ember = memo(function Ember({ x, rise, sway, phase, size, color, delay, du
       ],
     };
   });
+  return <Animated.View pointerEvents="none" style={[dot(size, color), style]} />;
+});
 
+/** The burst on landing: sparks thrown out from the flame, falling as they go. */
+const BURST = Array.from({ length: 22 }, (_, i) => ({
+  angle: (i / 22) * Math.PI * 2 + (i % 2 ? 0.12 : -0.1),
+  distance: 110 + ((i * 47) % 70),
+  size: 4 + (i % 4),
+  color: FIRE_COLOURS[i % FIRE_COLOURS.length],
+}));
+
+const Spark = memo(function Spark({
+  angle,
+  distance,
+  size,
+  color,
+  burst,
+}: (typeof BURST)[number] & { burst: SharedValue<number> }) {
+  const style = useAnimatedStyle(() => {
+    const p = burst.value;
+    return {
+      opacity: p === 0 ? 0 : p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3,
+      transform: [
+        { translateX: Math.cos(angle) * distance * p },
+        // Thrown out, then pulled down a little.
+        { translateY: Math.sin(angle) * distance * p + 60 * p * p },
+        { scale: 1.2 - 0.7 * p },
+      ],
+    };
+  });
+  return <Animated.View pointerEvents="none" style={[dot(size, color), style]} />;
+});
+
+/** A shockwave ring out from the flame. */
+function Shockwave({ t, size }: { t: SharedValue<number>; size: number }) {
+  const style = useAnimatedStyle(() => ({
+    opacity: t.value === 0 ? 0 : 0.7 * (1 - t.value),
+    transform: [{ scale: 0.4 + 1.6 * t.value }],
+  }));
   return (
     <Animated.View
       pointerEvents="none"
@@ -171,66 +226,73 @@ const Ember = memo(function Ember({ x, rise, sway, phase, size, color, delay, du
         {
           position: 'absolute',
           left: STAGE_W / 2 - size / 2,
-          top: EMBER_Y - size / 2,
+          top: GLOW_CY - size / 2,
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: color,
-          // A touch of bloom on iOS; Android ignores coloured shadows on views.
-          shadowColor: color,
-          shadowOpacity: 0.9,
-          shadowRadius: 4,
-          shadowOffset: { width: 0, height: 0 },
+          borderWidth: 3,
+          borderColor: '#FFC857',
         },
         style,
       ]}
     />
   );
-});
+}
 
-// ─── The streak ────────────────────────────────────────────────────────────
+// ─── The week ──────────────────────────────────────────────────────────────
 
-const NUMBER_H = 26;
-/** The pill's height: the number line, its padding and its border. */
-const PILL_H = NUMBER_H + 2 * 6 + 2 * 1;
+const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const DAY = 36;
 
 /**
- * "Day 12 🌱" in a warm pill. Mounted only once the streak is known, so it
- * fades in on its own; then yesterday's number rolls up and out as today's
- * comes in. Day one has nothing to roll from and simply appears.
+ * This week, Sunday first. A streak of N ending today covers today and the
+ * N − 1 days before it, so the ticked days follow from the number alone.
  */
-function StreakPill({ days, still, rollDelay }: { days: number; still: boolean; rollDelay: number }) {
-  const shown = useEntrance(still ? 0 : 80, 340);
-  const roll = useEntrance(still ? 0 : rollDelay, 380);
-  const rolls = !still && days > 1;
-
-  const pillStyle = useAnimatedStyle(() => ({
-    opacity: shown.value,
-    transform: [{ translateY: still ? 0 : (1 - shown.value) * 6 }],
+function Week({ days, ignite, still }: { days: number; ignite: SharedValue<number>; still: boolean }) {
+  const today = new Date().getDay();
+  const todayStyle = useAnimatedStyle(() => ({
+    opacity: ignite.value > 0 ? Math.min(1, ignite.value * 2) : 0,
+    transform: [{ scale: still ? 1 : ignite.value }],
   }));
-  const nextStyle = useAnimatedStyle(() =>
-    rolls
-      ? { opacity: roll.value, transform: [{ translateY: (1 - roll.value) * NUMBER_H }] }
-      : { opacity: 1, transform: [{ translateY: 0 }] },
-  );
-  const prevStyle = useAnimatedStyle(() => ({
-    opacity: 1 - roll.value,
-    transform: [{ translateY: -roll.value * NUMBER_H }],
-  }));
-
   return (
-    <Animated.View style={[styles.pill, pillStyle]}>
-      <Text style={styles.pillText}>Day </Text>
-      <View style={styles.numberWindow}>
-        <Animated.Text style={[styles.pillText, styles.number, nextStyle]}>{days}</Animated.Text>
-        {rolls ? (
-          <Animated.Text style={[styles.pillText, styles.number, styles.numberPrev, prevStyle]}>
-            {days - 1}
-          </Animated.Text>
-        ) : null}
-      </View>
-      <Text style={styles.pillText}> 🌱</Text>
-    </Animated.View>
+    <View style={styles.week}>
+      {DAY_LETTERS.map((letter, i) => {
+        const isToday = i === today;
+        const done = i < today && today - i < days;
+        return (
+          <View key={i} style={styles.weekDay}>
+            <Text style={[styles.weekLetter, isToday && styles.weekLetterToday]}>{letter}</Text>
+            <View style={[styles.dayCircle, done && styles.dayDone]}>
+              {done ? (
+                <Svg width={16} height={16} viewBox="0 0 16 16">
+                  <Path
+                    d="M3.5 8.5l3 3 6-7"
+                    stroke="#1C1916"
+                    strokeWidth={2.4}
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+              ) : null}
+              {isToday ? (
+                <Animated.View style={[styles.dayToday, todayStyle]}>
+                  <Image
+                    source={FIRE}
+                    autoplay={!still}
+                    cachePolicy="memory"
+                    contentFit="contain"
+                    transition={0}
+                    accessible={false}
+                    style={{ width: 24, height: 24 }}
+                  />
+                </Animated.View>
+              ) : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
@@ -240,134 +302,231 @@ export function DoneCelebration({
   streak,
   onDone,
 }: {
-  /** The streak after this reading, once the server has it; null hides the line. */
+  /** The streak after this reading, once the server has it; null until then. */
   streak: number | null;
   onDone: () => void;
 }) {
   const still = useReduceMotionPreference();
+  const sounds = useStreakSounds();
+  const days = streak != null && streak > 0 ? streak : null;
 
-  const scrim = useEntrance(0, 240);
-  const glow = useEntrance(still ? 0 : 40, still ? 240 : 420);
-  const flame = useEntrance(still ? 0 : 140, still ? 240 : 420);
-  const words = useEntrance(still ? 0 : 380, 360);
-  const breath = useBreath(700, 2400, !still);
-  /** 0 at rest; the flare runs 0 → 1 → 0 when the streak rolls over. */
+  /** The number on screen while counting. */
+  const [shown, setShown] = useState(0);
+  const [landed, setLanded] = useState(false);
+  const [gaveUp, setGaveUp] = useState(false);
+  const skip = useRef<(() => void) | null>(null);
+  const done = landed || gaveUp;
+
+  const scrim = useEntrance(0, 220);
+  const flameIn = useSharedValue(0);
+  const build = useSharedValue(0);
+  const tick = useSharedValue(0);
+  const slam = useSharedValue(0);
   const flare = useSharedValue(0);
-  const ring = useSharedValue(0);
+  const shake = useSharedValue(0);
+  const burst = useSharedValue(0);
+  const wave1 = useSharedValue(0);
+  const wave2 = useSharedValue(0);
+  const ignite = useSharedValue(0);
+  const after = useSharedValue(0);
+  const numberIn = useSharedValue(0);
   const leave = useSharedValue(1);
 
+  // 1. The flame drops in.
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility('Done for today.');
-  }, []);
-
-  const dismiss = useMemo(
-    () => () => {
-      leave.value = withTiming(0, { duration: LEAVE_MS, ...TIMING }, (finished) => {
-        if (finished) runOnJS(onDone)();
-      });
-    },
-    [leave, onDone],
-  );
+    flameIn.value = still
+      ? withTiming(1, { duration: 240, ...TIMING })
+      : withDelay(80, withSpring(1, POP_SPRING), NEVER);
+  }, [flameIn, still]);
 
   // The streak usually arrives a moment after opening (Today is fetched again
-  // once the reading is marked). When it does, fix when the number rolls over:
-  // late enough to be read, counted from the pill's own appearance.
-  const openedAt = useRef(Date.now());
-  const known = streak != null;
-  const [rollDelay, setRollDelay] = useState<number | null>(null);
+  // once the reading is marked). If it never does, say done and move on.
   useEffect(() => {
-    if (known) setRollDelay((d) => d ?? Math.max(ROLL_AFTER_PILL, ROLL_AT - (Date.now() - openedAt.current)));
-  }, [known]);
-
-  // Leave by itself, but give a late roll-over time to be seen.
-  useEffect(() => {
-    const elapsed = Date.now() - openedAt.current;
-    const wait = rollDelay == null ? HOLD_MS - elapsed : Math.max(HOLD_MS - elapsed, rollDelay + AFTER_ROLL_MS);
-    const timer = setTimeout(dismiss, Math.max(0, wait));
+    if (days != null) return;
+    const timer = setTimeout(() => setGaveUp(true), GIVE_UP_MS);
     return () => clearTimeout(timer);
-  }, [dismiss, rollDelay]);
+  }, [days]);
 
-  // The flare and the ring land with the roll-over. Day one has nothing to
-  // roll from, so it flares as the number would have turned.
+  // 2. Count up from 0 once the streak is known. Keyed on the streak only:
+  //    `landed` flipping at the end must not restart it.
   useEffect(() => {
-    if (rollDelay == null || still) return;
-    flare.value = withDelay(
-      rollDelay,
-      withSequence(
-        withTiming(1, { duration: 180, ...TIMING }),
-        withTiming(0, { duration: 420, easing: EASE_IN_OUT, reduceMotion: ReduceMotion.Never }),
-      ),
-      ReduceMotion.Never,
-    );
-    ring.value = withDelay(rollDelay, withTiming(1, { duration: 640, ...TIMING }), ReduceMotion.Never);
-  }, [rollDelay, still, flare, ring]);
+    if (days == null) return;
+    const target = days;
+    // The number shows as the count starts, once the flame has landed.
+    numberIn.value = still
+      ? withTiming(1, { duration: 200, ...TIMING })
+      : withDelay(COUNT_START - 160, withTiming(1, { duration: 200, ...TIMING }), NEVER);
+    let raf = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+      skip.current = null;
+      build.value = 1;
+      setShown(target);
+      setLanded(true);
+    };
+    if (still) {
+      finish();
+      return;
+    }
+    let start: number | null = null;
+    let last = 0;
+    let lastBuzz = 0;
+    const duration = countDuration(target);
+    const step = (now: number) => {
+      if (start == null) start = now;
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      build.value = eased;
+      const n = p >= 1 ? target : Math.min(target - 1, Math.floor(eased * target));
+      if (n !== last) {
+        last = n;
+        setShown(n);
+        if (n < target) {
+          tick.value = withSequence(
+            withTiming(1, { duration: 40, ...TIMING }),
+            withTiming(0, { duration: 160, ...TIMING }),
+          );
+          // Phones blur ticks closer than this into one long buzz (and the
+          // sounds into a rattle).
+          if (now - lastBuzz > 45) {
+            lastBuzz = now;
+            buzz('tick');
+            sounds.tick(eased);
+          }
+        }
+      }
+      if (p < 1) raf = requestAnimationFrame(step);
+      else finish();
+    };
+    timer = setTimeout(() => {
+      raf = requestAnimationFrame(step);
+    }, COUNT_START);
+    skip.current = finish;
+    return () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+      skip.current = null;
+    };
+  }, [days, still, build, tick, numberIn, sounds]);
+
+  // 3. The landing (or, with no streak, a quiet "done").
+  useEffect(() => {
+    if (!done) return;
+    if (landed) {
+      buzz('land');
+      sounds.land();
+      AccessibilityInfo.announceForAccessibility(`Done for today. ${days}-day streak.`);
+    } else {
+      AccessibilityInfo.announceForAccessibility('Done for today.');
+    }
+    if (landed && !still) {
+      slam.value = withSequence(
+        withTiming(1, { duration: 90, ...TIMING }),
+        withSpring(0, { damping: 6, stiffness: 240, reduceMotion: NEVER }),
+      );
+      flare.value = withSequence(
+        withTiming(1, { duration: 120, ...TIMING }),
+        withTiming(0, { duration: 700, easing: EASE_IN_OUT, reduceMotion: NEVER }),
+      );
+      shake.value = withSequence(
+        ...[1, -1, 0.7, -0.6, 0.35, -0.2, 0].map((v) =>
+          withTiming(v, { duration: 45, easing: Easing.linear, reduceMotion: NEVER }),
+        ),
+      );
+      burst.value = withTiming(1, { duration: 820, easing: Easing.out(Easing.quad), reduceMotion: NEVER });
+      wave1.value = withTiming(1, { duration: 700, ...TIMING });
+      wave2.value = withDelay(140, withTiming(1, { duration: 800, ...TIMING }), NEVER);
+      ignite.value = withDelay(220, withSpring(1, POP_SPRING), NEVER);
+    } else {
+      ignite.value = withTiming(1, { duration: 240, ...TIMING });
+    }
+    after.value = withDelay(still ? 0 : 260, withTiming(1, { duration: 380, ...TIMING }), NEVER);
+    // Runs once, when the count lands or the wait gives up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done]);
+
+  const dismiss = useCallback(() => {
+    leave.value = withTiming(0, { duration: LEAVE_MS, ...TIMING }, (finished) => {
+      if (finished) runOnJS(onDone)();
+    });
+  }, [leave, onDone]);
+
+  // Android's back: skip the count first, then leave.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (skip.current) skip.current();
+      else dismiss();
+      return true;
+    });
+    return () => sub.remove();
+  }, [dismiss]);
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: scrim.value * leave.value }));
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: glow.value * (0.82 + 0.18 * breath.value) + 0.25 * flare.value,
-    transform: [{ scale: still ? 1 : 0.55 + 0.45 * glow.value + 0.05 * breath.value + 0.12 * flare.value }],
+  const stageStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value * 9 }] }));
+  const glowStyle = useAnimatedStyle(() => {
+    const s = Math.min(1, flameIn.value);
+    return {
+      opacity: s * (0.6 + 0.4 * build.value) + 0.3 * flare.value,
+      transform: [{ scale: still ? 1 : 0.6 + 0.3 * s + 0.2 * build.value + 0.18 * flare.value }],
+    };
+  });
+  const bedStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, flameIn.value) }));
+  const flameStyle = useAnimatedStyle(() => {
+    const s = flameIn.value;
+    return {
+      opacity: Math.min(1, s * 1.5),
+      transform: still
+        ? []
+        : [{ translateY: (1 - s) * -60 }, { scale: 0.3 + 0.62 * s + 0.12 * build.value + 0.14 * flare.value }],
+    };
+  });
+  const numberStyle = useAnimatedStyle(() => ({
+    opacity: numberIn.value,
+    transform: [{ scale: still ? 1 : 1 + 0.1 * tick.value + 0.45 * slam.value }],
   }));
-  const bedStyle = useAnimatedStyle(() => ({
-    opacity: glow.value * (0.75 + 0.25 * breath.value),
-  }));
-  const flameStyle = useAnimatedStyle(() => ({
-    opacity: flame.value,
-    transform: still
-      ? []
-      : [
-          { translateY: (1 - flame.value) * 18 },
-          { scaleX: 0.5 + 0.5 * flame.value + 0.05 * flare.value },
-          { scaleY: 0.2 + 0.8 * flame.value + 0.1 * flare.value },
-        ],
-  }));
-  const ringStyle = useAnimatedStyle(() => ({
-    opacity: ring.value === 0 ? 0 : 0.6 * (1 - ring.value),
-    transform: [{ scale: 0.55 + 1.1 * ring.value }],
-  }));
-  const wordsStyle = useAnimatedStyle(() => ({
-    opacity: words.value,
-    transform: [{ translateY: still ? 0 : (1 - words.value) * 10 }],
+  const afterStyle = useAnimatedStyle(() => ({
+    opacity: after.value,
+    transform: [{ translateY: still ? 0 : (1 - after.value) * 16 }],
   }));
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}>
-      <Pressable
-        onPress={dismiss}
-        accessibilityRole="button"
-        accessibilityLabel={`Done for today.${streak ? ` Day ${streak} of your streak.` : ''} Tap to close.`}
-        style={styles.fill}
-      >
-        <View style={styles.stage} pointerEvents="none">
-          {/* The warmth the flame throws on the dark. */}
+      {/* A tap anywhere during the count skips to the landing. */}
+      <Pressable onPress={() => skip.current?.()} accessible={false} style={styles.fill}>
+        <Text style={styles.kicker} accessibilityRole="header">
+          DONE FOR TODAY
+        </Text>
+
+        <Animated.View style={[styles.stage, stageStyle]} pointerEvents="none">
           <Animated.View style={[styles.glow, glowStyle]}>
             <Svg width={GLOW} height={GLOW}>
               <Defs>
-                <RadialGradient id="done-glow" cx="50%" cy="50%" r="50%">
-                  <Stop offset="0" stopColor="#FFB347" stopOpacity={0.55} />
-                  <Stop offset="0.38" stopColor="#FF8A1F" stopOpacity={0.24} />
+                <RadialGradient id="streak-glow" cx="50%" cy="50%" r="50%">
+                  <Stop offset="0" stopColor="#FFB347" stopOpacity={0.62} />
+                  <Stop offset="0.4" stopColor="#FF8A1F" stopOpacity={0.26} />
                   <Stop offset="1" stopColor="#FF6A00" stopOpacity={0} />
                 </RadialGradient>
               </Defs>
-              <Circle cx={GLOW / 2} cy={GLOW / 2} r={GLOW / 2} fill="url(#done-glow)" />
+              <Circle cx={GLOW / 2} cy={GLOW / 2} r={GLOW / 2} fill="url(#streak-glow)" />
             </Svg>
           </Animated.View>
-
-          {/* Coals: a low ember-red pool the flame stands on. */}
           <Animated.View style={[styles.bed, bedStyle]}>
-            <Svg width={180} height={36}>
+            <Svg width={200} height={40}>
               <Defs>
-                <RadialGradient id="done-bed" cx="50%" cy="50%" r="50%">
-                  <Stop offset="0" stopColor="#FF7A1A" stopOpacity={0.7} />
+                <RadialGradient id="streak-bed" cx="50%" cy="50%" r="50%">
+                  <Stop offset="0" stopColor="#FF7A1A" stopOpacity={0.75} />
                   <Stop offset="0.55" stopColor="#E0480F" stopOpacity={0.25} />
                   <Stop offset="1" stopColor="#E0480F" stopOpacity={0} />
                 </RadialGradient>
               </Defs>
-              <Ellipse cx={90} cy={18} rx={90} ry={18} fill="url(#done-bed)" />
+              <Ellipse cx={100} cy={20} rx={100} ry={20} fill="url(#streak-bed)" />
             </Svg>
           </Animated.View>
 
-          {/* The breath of the flare, out from the body of the flame. */}
-          {!still && <Animated.View style={[styles.ring, ringStyle]} />}
+          {!still && <Shockwave t={wave1} size={170} />}
+          {!still && <Shockwave t={wave2} size={170} />}
 
           <Animated.View style={[styles.flame, flameStyle]}>
             <Image
@@ -381,50 +540,57 @@ export function DoneCelebration({
             />
           </Animated.View>
 
-          {!still && EMBERS.map((ember, i) => <Ember key={i} {...ember} />)}
+          {!still && EMBERS.map((e, i) => <Ember key={i} {...e} />)}
+          {!still && BURST.map((b, i) => <Spark key={i} {...b} burst={burst} />)}
+        </Animated.View>
+
+        {/* The count. Its space is kept from the start so nothing jumps. */}
+        <View style={styles.numberSlot}>
+          {days != null ? (
+            <Animated.Text style={[styles.number, numberStyle]} accessibilityLabel={`${days}-day streak`}>
+              {shown}
+            </Animated.Text>
+          ) : null}
         </View>
 
-        <Animated.View style={[styles.words, wordsStyle]}>
-          <Text accessibilityRole="header" style={styles.title}>
-            Done for today
-          </Text>
-          {/* The streak usually lands a moment after opening; its space is kept
-              from the start so the flame and title do not jump when it does. */}
-          {streak && rollDelay != null ? (
-            <StreakPill days={streak} still={still} rollDelay={rollDelay} />
+        <Animated.View style={[styles.after, afterStyle]} pointerEvents={done ? 'auto' : 'none'}>
+          {days != null ? (
+            <>
+              <Text style={styles.label}>day streak</Text>
+              <Week days={days} ignite={ignite} still={still} />
+              <Text style={styles.message}>{message(days)}</Text>
+            </>
           ) : (
-            <View style={{ height: PILL_H }} />
+            <Text style={styles.message}>Your reading is marked. See you tomorrow.</Text>
           )}
+          <Pressable
+            onPress={dismiss}
+            disabled={!done}
+            accessibilityRole="button"
+            accessibilityLabel="Continue"
+            style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.buttonText}>Continue</Text>
+          </Pressable>
         </Animated.View>
       </Pressable>
     </Animated.View>
   );
 }
 
-const RING = 150;
-
 const styles = StyleSheet.create({
-  scrim: { backgroundColor: 'rgba(14,10,8,0.88)', zIndex: 50 },
-  fill: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 22, padding: 24 },
+  scrim: { backgroundColor: 'rgba(16,10,6,0.96)', zIndex: 50 },
+  fill: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 },
+  kicker: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 13,
+    letterSpacing: 2.4,
+    color: 'rgba(255,227,163,0.85)',
+    marginBottom: 4,
+  },
   stage: { width: STAGE_W, height: STAGE_H },
-  glow: {
-    position: 'absolute',
-    left: (STAGE_W - GLOW) / 2,
-    top: GLOW_CY - GLOW / 2,
-    width: GLOW,
-    height: GLOW,
-  },
-  bed: { position: 'absolute', left: (STAGE_W - 180) / 2, top: STAGE_H - 26, width: 180, height: 36 },
-  ring: {
-    position: 'absolute',
-    left: (STAGE_W - RING) / 2,
-    top: GLOW_CY - RING / 2,
-    width: RING,
-    height: RING,
-    borderRadius: RING / 2,
-    borderWidth: 2,
-    borderColor: '#FFC857',
-  },
+  glow: { position: 'absolute', left: (STAGE_W - GLOW) / 2, top: GLOW_CY - GLOW / 2, width: GLOW, height: GLOW },
+  bed: { position: 'absolute', left: (STAGE_W - 200) / 2, top: STAGE_H - 28, width: 200, height: 40 },
   flame: {
     position: 'absolute',
     left: (STAGE_W - FLAME) / 2,
@@ -434,32 +600,77 @@ const styles = StyleSheet.create({
     // Grow up from the coals rather than out from the middle.
     transformOrigin: 'bottom',
   },
-  words: { alignItems: 'center', gap: 12 },
-  title: {
+  numberSlot: { height: 104, justifyContent: 'center', alignItems: 'center', marginTop: 4 },
+  number: {
     fontFamily: 'Inter_800ExtraBold',
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.4,
-    color: '#FFFFFF',
-    textAlign: 'center',
+    fontSize: 96,
+    lineHeight: 104,
+    letterSpacing: -2,
+    color: '#FFC857',
+    fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(255,138,31,0.65)',
+    textShadowRadius: 24,
+    textShadowOffset: { width: 0, height: 0 },
   },
-  pill: {
+  // Tall enough for the label, week, message and button from the start, so the
+  // flame and number do not jump when a late streak fills it in.
+  after: { alignItems: 'center', width: '100%', maxWidth: 360, minHeight: 252 },
+  label: { fontFamily: 'Inter_800ExtraBold', fontSize: 22, lineHeight: 28, color: '#FFFFFF', marginTop: -4 },
+  week: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,200,87,0.14)',
+    justifyContent: 'space-between',
+    alignSelf: 'stretch',
+    marginTop: 22,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,200,87,0.32)',
+    borderColor: 'rgba(255,200,87,0.18)',
   },
-  pillText: {
+  weekDay: { alignItems: 'center', gap: 6 },
+  weekLetter: { fontFamily: 'Inter_700Bold', fontSize: 12, color: 'rgba(255,255,255,0.55)' },
+  weekLetterToday: { color: '#FFC857' },
+  dayCircle: {
+    width: DAY,
+    height: DAY,
+    borderRadius: DAY / 2,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayDone: { backgroundColor: '#FFC857', borderColor: '#FFC857' },
+  dayToday: {
+    position: 'absolute',
+    left: -2,
+    top: -2,
+    width: DAY,
+    height: DAY,
+    borderRadius: DAY / 2,
+    backgroundColor: 'rgba(255,138,31,0.28)',
+    borderWidth: 2,
+    borderColor: '#FF8C42',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  message: {
     fontFamily: 'Inter_600SemiBold',
     fontSize: 16,
-    lineHeight: NUMBER_H,
-    color: '#FFE3A3',
+    lineHeight: 23,
+    color: 'rgba(255,255,255,0.82)',
+    textAlign: 'center',
+    marginTop: 18,
   },
-  numberWindow: { height: NUMBER_H, overflow: 'hidden', justifyContent: 'center' },
-  number: { fontFamily: 'Inter_800ExtraBold', fontVariant: ['tabular-nums'], color: '#FFFFFF', textAlign: 'center' },
-  numberPrev: { position: 'absolute', left: 0, right: 0, top: 0 },
+  button: {
+    alignSelf: 'stretch',
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#FFC857',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 26,
+  },
+  buttonPressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  buttonText: { fontFamily: 'Inter_800ExtraBold', fontSize: 17, letterSpacing: 0.3, color: '#1C1916' },
 });
