@@ -59,6 +59,8 @@ export default function DevotionalScreen() {
   const [celebrating, setCelebrating] = useState(false);
   /** Where a screen reader's focus goes back to when the celebration closes. */
   const donePill = useRef<View>(null);
+  /** When this reading was marked done (ms); a Today fetched after it has the new streak. */
+  const markedAt = useRef(0);
 
   const devotional = query.data;
   /** Where the Bible's back button returns to. */
@@ -87,13 +89,24 @@ export default function DevotionalScreen() {
     // A guest cannot keep a streak, so finishing is the moment to offer an
     // account — after the reading, never in front of it.
     if (isGuest) setSheetOpen(true);
-    else markRead.mutate(devotionalId, { onSuccess: () => setCelebrating(true) });
+    else
+      markRead.mutate(devotionalId, {
+        onSuccess: () => {
+          markedAt.current = Date.now();
+          setCelebrating(true);
+        },
+      });
   }, [devotionalId, isGuest, markRead]);
 
-  // The streak only once Today has been fetched again with this reading in it:
-  // before that it is yesterday's number, and showing it would be wrong.
+  // The streak only once Today has been fetched again after the mark: before
+  // that it is the old number, and showing it would be wrong. Any reading
+  // counts, not only today's: the server records the read for today whichever
+  // devotional it was, so an older one keeps the streak going too. (Marking
+  // invalidates Today, which cancels any fetch already on its way.)
   const streakAfter =
-    isTodays && today.data?.devotional_completed ? (today.data.streak?.current_length ?? null) : null;
+    celebrating && markedAt.current > 0 && today.dataUpdatedAt > markedAt.current
+      ? (today.data?.streak?.current_length ?? null)
+      : null;
   const endCelebration = useCallback(() => setCelebrating(false), []);
 
   // No id in the link and today's has not loaded yet: still loading, not broken.
