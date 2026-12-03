@@ -172,7 +172,10 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
         dialogRef.current?.focus({ preventScroll: true });
         return () => {
             root?.removeAttribute('inert');
-            const usable = opener && opener.isConnected && !(opener as HTMLButtonElement).disabled;
+            // <body> means nothing had focus (Mark as read disables itself first), so
+            // it is no place to return to.
+            const usable =
+                opener && opener !== document.body && opener.isConnected && !(opener as HTMLButtonElement).disabled;
             if (usable) {
                 opener.focus({ preventScroll: true });
                 return;

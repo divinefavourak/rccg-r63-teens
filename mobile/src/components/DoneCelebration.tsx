@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { AccessibilityInfo, findNodeHandle, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import Animated, {
@@ -308,18 +308,38 @@ type Phase = 'waiting' | 'counting' | 'landed' | 'fallback';
  * for less motion never sees the spring first. The setting is then fixed for
  * this moment's life; switching it on mid-count only finishes the count.
  */
+/** Put a screen reader's focus on a view (iOS VoiceOver, Android TalkBack). */
+function focusFor(view: View | Text | null) {
+  if (Platform.OS === 'web' || !view) return;
+  const tag = findNodeHandle(view);
+  if (tag != null) AccessibilityInfo.setAccessibilityFocus(tag);
+}
+
 export function DoneCelebration({
   streak,
   onDone,
+  returnFocusTo,
 }: {
   /** The streak after this reading, once the server has it; null until then. */
   streak: number | null;
   onDone: () => void;
+  /**
+   * Where a screen reader's focus goes once it closes: the reader's "Done for
+   * today" pill, which replaces the Mark as done button. (On the web, the
+   * Modal gives focus back by itself.)
+   */
+  returnFocusTo?: RefObject<View | null>;
 }) {
   const setting = useReduceMotionSetting();
   const stillAtOpen = useRef<boolean | null>(null);
   if (stillAtOpen.current == null && setting != null) stillAtOpen.current = setting;
   const controls = useRef<{ back: () => void } | null>(null);
+
+  const close = useCallback(() => {
+    onDone();
+    // After the Modal's window has gone, or the focus lands on nothing.
+    setTimeout(() => focusFor(returnFocusTo?.current ?? null), 350);
+  }, [onDone, returnFocusTo]);
 
   return (
     <Modal
@@ -333,7 +353,7 @@ export function DoneCelebration({
       {stillAtOpen.current == null ? null : (
         <Moment
           streak={streak}
-          onDone={onDone}
+          onDone={close}
           still={stillAtOpen.current}
           stillNow={setting ?? stillAtOpen.current}
           controls={controls}
@@ -368,6 +388,14 @@ function Moment({
   const [shown, setShown] = useState(0);
   const skip = useRef<(() => void) | null>(null);
   const done = phase === 'landed' || phase === 'fallback';
+  const heading = useRef<Text>(null);
+
+  // A screen reader starts inside the moment, on its heading. (The Modal keeps
+  // it there; this only decides where it begins.)
+  useEffect(() => {
+    const timer = setTimeout(() => focusFor(heading.current), 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const scrim = useEntrance(0, 220);
   const flameIn = useSharedValue(0);
@@ -567,7 +595,7 @@ function Moment({
       <ScrollView bounces={false} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       {/* A tap anywhere during the count skips to the landing. */}
       <Pressable onPress={() => skip.current?.()} accessible={false} style={styles.fill}>
-        <Text style={styles.kicker} accessibilityRole="header">
+        <Text ref={heading} style={styles.kicker} accessibilityRole="header">
           DONE FOR TODAY
         </Text>
 

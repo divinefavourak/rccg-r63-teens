@@ -23,8 +23,12 @@ let ctx: AudioContext | null = null;
 /** By index, so one file that fails does not silence the rest. */
 const ticks: (AudioBuffer | undefined)[] = [];
 let land: AudioBuffer | undefined;
-/** The one load job: started once, shared by every gesture and every cue. */
-let assets: Promise<void> | null = null;
+/**
+ * One load job per file, started once and shared by every gesture and cue. Each
+ * settles to whether its file arrived, so a cue can wait on exactly its own.
+ */
+let tickJobs: Promise<boolean>[] = [];
+let landJob: Promise<boolean> | null = null;
 let listening = false;
 
 const context = (): AudioContext | null => {
@@ -42,17 +46,29 @@ const load = async (url: string, audio: AudioContext) => {
     return audio.decodeAudioData(await res.arrayBuffer());
 };
 
-const loadAssets = (audio: AudioContext) =>
-    (assets ??= Promise.allSettled([
-        ...TICK_URLS.map((url, i) =>
-            load(url, audio).then((buffer) => {
+const loadAssets = (audio: AudioContext) => {
+    if (landJob) return;
+    tickJobs = TICK_URLS.map((url, i) =>
+        load(url, audio).then(
+            (buffer) => {
                 ticks[i] = buffer;
-            }),
+                return true;
+            },
+            () => false,
         ),
-        load(LAND_URL, audio).then((buffer) => {
+    );
+    landJob = load(LAND_URL, audio).then(
+        (buffer) => {
             land = buffer;
-        }),
-    ]).then(() => undefined));
+            return true;
+        },
+        () => false,
+    );
+};
+
+/** Resolves when the first of these files arrives (never, if none do). */
+const firstOf = (jobs: Promise<boolean>[]) =>
+    new Promise<void>((resolve) => jobs.forEach((job) => job.then((ok) => ok && resolve())));
 
 const EVENTS = ['pointerdown', 'pointerup', 'keydown'] as const;
 
@@ -95,7 +111,12 @@ const start = (audio: AudioContext, buffer: AudioBuffer, volume: number) => {
  * Play a cue now, or as soon as its file and the audio context are ready,
  * unless that is more than `patience` ms late.
  */
-const play = (pick: () => AudioBuffer | undefined, volume: number, patience: number) => {
+const play = (
+    pick: () => AudioBuffer | undefined,
+    arrival: () => Promise<unknown> | null,
+    volume: number,
+    patience: number,
+) => {
     const audio = ctx;
     if (!audio) return;
     const asked = performance.now();
@@ -115,7 +136,7 @@ const play = (pick: () => AudioBuffer | undefined, volume: number, patience: num
             .catch(() => {});
     };
     if (pick()) go();
-    else assets?.then(go);
+    else arrival()?.then(go);
 };
 
 /** The note for this point in the count, or the nearest one that loaded. */
@@ -129,6 +150,15 @@ const tickFor = (progress: number) => () => {
 };
 
 /** One step of the count; `progress` (0–1) picks how high the note is. */
-export const playTick = (progress: number) => play(tickFor(progress), 0.6, TICK_PATIENCE);
+export const playTick = (progress: number) =>
+    // No tick has arrived yet: wait for whichever comes first (tickFor picks the nearest).
+    play(tickFor(progress), () => (tickJobs.length ? firstOf(tickJobs) : null), 0.6, TICK_PATIENCE);
 
-export const playLand = () => play(() => land, 0.9, LAND_PATIENCE);
+/** Waits on the landing file alone, so slow ticks never hold it back. */
+export const playLand = () =>
+    play(
+        () => land,
+        () => landJob,
+        0.9,
+        LAND_PATIENCE,
+    );
