@@ -34,12 +34,58 @@ alias dc='docker compose -f deploy/docker-compose.yml'
 
 ## Deploying a change
 
+**Merging to `main` deploys it.** When a merge changes `backend/` or
+`deploy/`, the **Deploy API** workflow (`.github/workflows/deploy-api.yml`)
+does two things:
+
+1. It builds the image on GitHub's machines and pushes it to
+   `ghcr.io/divinefavourak/faithtribe-api`, tagged `:latest` and
+   `:sha-<commit>`.
+2. It logs in to the server and runs `deploy/deploy.sh`.
+
+GitHub emails you if either step fails. A pull request that touches these
+folders gets the build only, so a broken Dockerfile shows up before the merge.
+A merge that changes only the website or the app does not touch the server,
+because Vercel builds those.
+
+**The server never builds the image.** It has 1.6 GB of memory and runs
+production, and a build there competed with both. It only pulls.
+
+To deploy without a merge, use any of these:
+
+- In GitHub, go to **Actions → Deploy API → Run workflow**. This works in the
+  GitHub phone app too. Tick **force** to redeploy a commit that is already
+  live, for example after changing `deploy/.env`.
+- On the **VPS panel** (https://ftpanel.akanbi.dev), press **Redeploy** on
+  `faithtribe`. See "VPS panel" below.
+- On the server, run `/srv/faithtribe/deploy/deploy.sh`, or
+  `deploy.sh force` to redeploy regardless. It deploys the newest image GitHub
+  has built. If a merge is still building, wait for the workflow to finish.
+
+`deploy.sh` does these steps in order, and stops at the first one that fails:
+
 ```bash
-git pull
-SENTRY_RELEASE=$(git rev-parse --short HEAD) dc build   # tags Sentry errors with the commit
-dc run --rm web ./release.sh     # migrate + the post-deploy commands
-dc up -d                         # replaces only containers whose image changed
-dc ps                            # all running, web healthy
+git fetch && git merge --ff-only origin/main   # compose file, Caddyfile; refuses if the server has its own commits
+dc pull web                                    # the image GitHub built
+dc up -d                                       # release.sh first, then web and worker
+dc up -d --no-deps --force-recreate caddy      # only if deploy/Caddyfile changed
+# then waits up to 150 s for web to be healthy and checks that worker runs
+```
+
+It keeps the last commit it deployed in `/var/lib/faithtribe/deployed`. If
+`main` has not moved since then, it does nothing. A failed deploy does not
+update that file, so the next run tries again. Only one deploy runs at a time;
+a second one waits for the first to finish. After a successful deploy it
+deletes the old images it replaced.
+
+**Migrations run on every `up`.** The `release` service in the compose file
+runs `backend/release.sh`, and `web` and `worker` wait for it to finish. So
+whoever deploys, whether the script, the panel or a person typing `dc up -d`,
+cannot skip the migrations. If `release.sh` fails, `up` stops before touching
+`web`, and the old version keeps serving. To read what it printed:
+
+```bash
+dc logs release
 ```
 
 `release.sh` does what `build.sh` did on Render, minus installing packages and
@@ -50,15 +96,107 @@ While `web` is recreated (about 10 seconds), Caddy holds incoming requests and
 retries them rather than failing them (`lb_try_duration` in the Caddyfile), so
 a deploy makes the app pause, not error.
 
-**If the pull changed `deploy/Caddyfile`**, `dc up -d` does not pick it up: the
+**Caddy and the Caddyfile:** `dc up -d` does not pick up a new Caddyfile. The
 file is mounted on its own, and `git pull` replaces it with a new file the
-running container cannot see. Recreate Caddy (its certificates are kept in the
-`caddy-data` volume, so none are fetched again):
+running container cannot see. So `deploy.sh` recreates Caddy whenever the
+Caddyfile changed. Its certificates are kept in the `caddy-data` volume, so
+none are fetched again. To do it by hand, keep `--no-deps`; without it Compose
+follows caddy → web → release and runs `release.sh` again:
 
 ```bash
-dc up -d --force-recreate caddy
-dc exec caddy cat /etc/caddy/Caddyfile   # shows the new version
+dc up -d --no-deps --force-recreate caddy
+dc exec caddy cat /etc/caddy/Caddyfile   # shows the live version
 ```
+
+### Automatic deploys
+
+GitHub reaches the server with an SSH key that can do one thing: run
+`deploy.sh`.
+
+- **Private half:** stored as the repository secret `DEPLOY_SSH_KEY`, under
+  Settings → Secrets and variables → Actions.
+- **Public half:** in `/root/.ssh/authorized_keys`, locked to that one
+  command:
+
+```
+command="/srv/faithtribe/deploy/deploy.sh",restrict ssh-ed25519 AAAA… github-actions-deploy
+```
+
+`restrict` turns off a terminal, port forwarding and agent forwarding. The
+only word the client can pass is `force`; anything else is refused. So anyone
+holding a stolen copy of the key can only deploy what is already on `main`.
+
+The workflow pins the server's host key, so the runner never connects to a
+different machine. If the server is rebuilt, the host key changes: copy the new
+one into the `HOST_KEY` line of the workflow.
+
+Until `DEPLOY_SSH_KEY` exists, the workflow logs a notice and does nothing.
+
+**To set it up again**, for example on a new server, or to revoke the key and
+issue a new one, run these commands on any machine with `gh` logged in:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C github-actions-deploy -f deploy_key
+gh secret set DEPLOY_SSH_KEY < deploy_key
+ssh root@162.35.99.77 "echo 'command=\"/srv/faithtribe/deploy/deploy.sh\",restrict $(cat deploy_key.pub)' >> ~/.ssh/authorized_keys"
+rm deploy_key deploy_key.pub
+```
+
+To revoke a key, delete its line from `/root/.ssh/authorized_keys`. The line
+ends in `github-actions-deploy`.
+
+### VPS panel
+
+**https://ftpanel.akanbi.dev** is a web page for this server's Compose
+projects. It is the
+[vps-panel](https://github.com/divinefavourak/vps-panel) also used at
+panel.akanbi.dev, which manages the other server. It shows:
+
+- each container's state, and the project's memory use against the server's;
+- free disk space;
+- live logs.
+
+It can also **Restart** a project and **Redeploy** it. A Redeploy is
+`docker compose pull` then `up -d --no-build`, so on `faithtribe` it pulls the
+newest image and runs `release.sh` before restarting. It refuses to redeploy
+when less than 300 MB of memory is free, and runs one redeploy at a time.
+
+Unlike `deploy.sh`, a Redeploy does not `git pull`, and it also pulls new
+patch versions of Postgres, Redis and Caddy, which restarts them for a few
+seconds. Use it to redeploy what is already on the server. Use
+`deploy.sh` or the workflow to bring in a change from `main`.
+
+`cardio-snipe-bot` is not a Compose project, so the panel does not list it.
+
+**How it is reached:**
+
+- The panel listens on `127.0.0.1:8787` only.
+- `cloudflared` (a systemd service) carries the Cloudflare tunnel
+  `faithtribe-panel` to it. Its config is in `/etc/cloudflared/config.yml`.
+- Cloudflare Access stands in front. `ftpanel.akanbi.dev` is a second domain
+  on the same Access application as panel.akanbi.dev, so the same people get
+  in.
+- The panel also checks each request's Access token itself, against the
+  emails in `deploy/panel/.env`. Reaching it any other way gets a 403.
+
+Its compose file is `deploy/panel/docker-compose.yml`. It mounts
+`/srv/faithtribe` read-only, so Compose inside it finds the project's files at
+the same paths. The settings are in `deploy/panel/.env`, mode 600 and
+git-ignored.
+
+```bash
+cd /srv/faithtribe/deploy/panel
+docker compose pull && docker compose up -d   # update the panel itself
+docker compose logs --tail 50                 # its own log
+systemctl status cloudflared                  # the tunnel
+```
+
+Anything holding the Docker socket is root on this server, so a bug in the
+panel is a way to root. Keep the Access policy to your own email.
+
+**InterServer's panel** (my.interserver.net) is for the machine, not the app.
+Use it to restart the server, reinstall it, or open the web console when SSH
+is locked out (see fail2ban below). It cannot deploy.
 
 ## Logs
 
@@ -133,9 +271,9 @@ because a plain restart keeps the old environment:
 dc up -d --force-recreate web worker
 ```
 
-Each error is tagged with the commit it came from (`release`) when the image is
-built with `SENTRY_RELEASE=$(git rev-parse --short HEAD) dc build`, as in
-"Deploying a change". An image built without it reports no release.
+Each error is tagged with the commit it came from (`release`). The deploy
+workflow passes the short commit to the build as `SENTRY_RELEASE`. An image
+built without it, for example by hand, reports no release.
 
 What is sent, and what is not. Most users are under 18:
 
@@ -162,8 +300,10 @@ The system journal is capped at 200 MB
 (`/etc/systemd/journald.conf.d/size.conf`, set 2026-11-21). Before that it had
 grown to 2.7 GB, almost all of it failed SSH logins.
 
-Every `dc build` adds to Docker's build cache and nothing removes it. When the
-disk passes about 70%:
+The server built the API image itself until December 2026, and those builds
+left a build cache behind. It no longer builds (GitHub does), and `deploy.sh`
+deletes the images it replaces, so this should rarely be needed. When the disk
+passes about 70%:
 
 ```bash
 df -h /
@@ -243,10 +383,16 @@ This has not been done. Only do it once every place you log in from has a key.
 5. **Start.**
 
    ```bash
-   dc build
-   dc up -d db redis
-   dc run --rm web ./release.sh
-   dc up -d
+   dc pull                 # the API image comes from GHCR; nothing is built here
+   dc up -d                # starts db and redis, runs release.sh, then the rest
+   ```
+
+   The image must exist first: merge to `main`, or run the Deploy API workflow,
+   so GitHub builds it. Then set up automatic deploys (above) with the new
+   server's host key, and the VPS panel if you want it.
+
+   ```bash
+   dc ps                   # release "Exited (0)", web healthy
    ```
 
 6. **Backups.** See [Backups](#backups).

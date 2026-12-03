@@ -1,0 +1,40 @@
+# The VPS panel (github.com/divinefavourak/vps-panel) for this server, at
+# https://ftpanel.akanbi.dev. It shows each Compose project's state and memory
+# use, live logs, restart, and Redeploy (`pull` then `up --no-build`). It is
+# reached only through a Cloudflare tunnel behind Cloudflare Access; the port
+# is bound to 127.0.0.1. docs/ops/11-vps-deployment.md, "VPS panel".
+#
+#   cd /srv/faithtribe/deploy/panel
+#   cp .env.example .env && chmod 600 .env   # once, then fill it in
+#   docker compose up -d
+#
+# Anything holding the Docker socket is root on the server. The panel has no
+# shell, no file editing and no way to create containers, and it refuses any
+# request without a valid Access token for an allowed email.
+name: vps-panel
+
+services:
+  panel:
+    image: ghcr.io/divinefavourak/vps-panel:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DISK_PATH: /srv/faithtribe
+      # The deploy pulls the API image and starts release.sh, which together
+      # need a few hundred MB. Below this much free memory Redeploy is refused.
+      MIN_FREE_MEMORY_MB: 300
+    ports:
+      # Localhost only. cloudflared on the host is the one way in.
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The Faith Tribe checkout, read-only and at the same path as on the
+      # server, so `docker compose` finds deploy/docker-compose.yml and
+      # deploy/.env where the container labels say they are.
+      - /srv/faithtribe:/srv/faithtribe:ro
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

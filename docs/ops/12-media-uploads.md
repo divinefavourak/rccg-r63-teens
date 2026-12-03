@@ -74,7 +74,7 @@ each viewer would then download it from our storage.
    not pick up a changed Caddyfile (see [11](11-vps-deployment.md)):
 
    ```bash
-   dc up -d --force-recreate caddy
+   dc up -d --no-deps --force-recreate caddy
    ```
 
    ```bash
