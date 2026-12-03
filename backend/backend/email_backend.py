@@ -80,6 +80,11 @@ class BrevoApiEmailBackend(BaseEmailBackend):
     def send_messages(self, email_messages):
         sent = 0
         for message in email_messages or []:
+            # Nobody to send to: skipped, as Django's SMTP backend does.
+            # Without this the no-`to` fallback in _send would mail it to the
+            # sender and count it as sent.
+            if not message.recipients():
+                continue
             try:
                 self._send(message)
                 sent += 1

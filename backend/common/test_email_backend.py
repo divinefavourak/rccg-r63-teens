@@ -57,6 +57,18 @@ class BrevoApiEmailBackendTests(SimpleTestCase):
         self.assertEqual(payload['bcc'], [{'email': 'a@example.com'}, {'email': 'b@example.com'}])
 
     @patch('backend.email_backend.requests.post')
+    def test_a_message_with_no_recipients_is_skipped(self, post):
+        mail = EmailMultiAlternatives(
+            subject='Nobody', body='Hello?',
+            from_email='RCCG Junior Church <rccgjuniorchurch@thefaithtribe.live>',
+        )
+
+        sent = BrevoApiEmailBackend().send_messages([mail])
+
+        self.assertEqual(sent, 0)
+        post.assert_not_called()
+
+    @patch('backend.email_backend.requests.post')
     def test_a_refusal_is_reported_as_nothing_sent(self, post):
         post.return_value = Mock(status_code=401, text='{"message": "Key not found"}')
 
