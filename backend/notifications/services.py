@@ -33,7 +33,8 @@ from .models import (
     NotificationType, PushDevice, PushSubscription,
 )
 from .push import (
-    LoggingDevicePushBackend, LoggingPushBackend, device_push_backend, push_backend,
+    LoggingDevicePushBackend, LoggingPushBackend, PushDeviceGone, PushSubscriptionGone,
+    device_push_backend, push_backend,
 )
 
 logger = logging.getLogger(__name__)
@@ -204,6 +205,11 @@ def _push(notification):
     for subscription in subscriptions:
         try:
             push_backend().send(subscription, notification)
+        except PushSubscriptionGone:
+            # The browser dropped the subscription and the backend has already
+            # retired it. That is housekeeping, not an error to report.
+            logger.info('Browser subscription %s is gone; retired.', subscription.id)
+            continue
         except Exception:
             # One dead browser endpoint must not stop the other devices, and must
             # never fail the caller's transaction — the inbox row is already
@@ -217,6 +223,10 @@ def _push(notification):
     for device in devices:
         try:
             device_push_backend().send(device, notification)
+        except PushDeviceGone:
+            # The app was uninstalled; the backend has already retired the token.
+            logger.info('Phone %s is gone; retired.', device.id)
+            continue
         except Exception:
             # Same rule as above: an uninstalled app is not the caller's problem.
             logger.exception('Push failed for device %s', device.id)

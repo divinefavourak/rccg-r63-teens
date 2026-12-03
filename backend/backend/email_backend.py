@@ -101,9 +101,17 @@ class BrevoApiEmailBackend(BaseEmailBackend):
              if mimetype == 'text/html'),
             None,
         )
+        sender = self._address(message.from_email)
+        # Brevo refuses a message with no `to` ("to is missing"), but Django
+        # allows one: the daily devotional goes to everyone by BCC so nobody
+        # sees anyone else's address. Address such mail to the sender, as a
+        # mail client would. Without this every devotional batch was refused
+        # (Sentry RCCG-R63-TEENS-3 and -4).
+        to = [self._address(address) for address in message.to] or [
+            {'email': sender['email']}]
         payload = {
-            'sender': self._address(message.from_email),
-            'to': [self._address(to) for to in message.to],
+            'sender': sender,
+            'to': to,
             'subject': message.subject,
         }
         if html:

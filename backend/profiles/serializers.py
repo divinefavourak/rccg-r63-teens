@@ -302,5 +302,13 @@ class FavoriteSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'profile', 'created_at']
     
     def create(self, validated_data):
-        profile = self.context['request'].user.teen_profile
-        return Favorite.objects.create(profile=profile, **validated_data)
+        # The view's perform_create passes `profile`, so it is already in
+        # validated_data. Adding it here a second time raised a TypeError, and
+        # every save from the app failed with a 500 (Sentry RCCG-R63-TEENS-5).
+        #
+        # get_or_create, not create: `profile` is read-only, so DRF adds no
+        # unique-together validator. A double tap would then hit the
+        # database constraint and 500 instead of returning the saved row.
+        validated_data.setdefault('profile', self.context['request'].user.teen_profile)
+        favorite, _ = Favorite.objects.get_or_create(**validated_data)
+        return favorite
