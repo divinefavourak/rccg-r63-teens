@@ -125,7 +125,7 @@ Specified in full in `08-bible-experience.md` (flows B1–B7). Summary of the ca
 2. **New devotional**: date, title, anchor Scripture (validated reference → becomes live link), body (rich text), reflection, prayer. Save as draft.
 3. ◇ Review workflow: author submits → reviewer (doctrinal check) approves → **scheduled**. Two-person rule for anything reaching all teens.
 4. ⚙ Publishes automatically at 05:00 WAT on its date; pre-caching hint sent to clients overnight on Wi-Fi where possible.
-5. ✖ Unpublish/correct: fixes propagate; a correction to an already-read devotional shows a subtle "updated" tag, no re-notification.
+5. ✖ Unpublish/correct: fixes propagate; a correction to an already-read devotional shows a subtle "updated" tag, no re-notification. *Built:* correcting in place from the preview's Edit, with the Verse of the Day and challenge following (`07` §5). *Not built:* the "updated" tag, unpublishing.
 
 ## 21. Offline mode (cross-cutting)
 

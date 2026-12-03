@@ -16,6 +16,7 @@ from contextlib import contextmanager
 
 import requests
 from bs4 import BeautifulSoup, Tag
+from django.db import transaction
 from django.utils.text import slugify
 
 logger = logging.getLogger(__name__)
@@ -1006,36 +1007,58 @@ def scrape_and_save_devotional(
             data[field] = data[field][:max_len]
 
     try:
-        existing = Devotional.objects.filter(date=target_date).first() if force else None
-        if existing:
-            # Updated in place, never deleted and recreated. Read logs, likes and
-            # memory verses all cascade from the devotional, so a delete would
-            # erase the record of who read that day along with the text.
-            if existing.content and not data.get('content'):
-                logger.warning(
-                    f"Re-scrape of {target_date} found no message; keeping the existing one."
-                )
-                return None
-            # A row someone has already moved through review keeps its status.
-            if existing.status != Devotional.Status.DRAFT:
-                data.pop('status', None)
-            for field, value in data.items():
-                setattr(existing, field, value)
-            existing.save()
-            devotional = existing
-            logger.info(f"Updated existing devotional for {target_date}")
-        else:
-            devotional = Devotional.objects.create(**data)
+        # One transaction: if the copied rows fail to follow, the devotional's
+        # own fields roll back too, so a retry still sees the difference.
+        with transaction.atomic():
+            existing = Devotional.objects.filter(date=target_date).first() if force else None
+            if existing:
+                # Updated in place, never deleted and recreated. Read logs, likes and
+                # memory verses all cascade from the devotional, so a delete would
+                # erase the record of who read that day along with the text.
+                if existing.content and not data.get('content'):
+                    logger.warning(
+                        f"Re-scrape of {target_date} found no message; keeping the existing one."
+                    )
+                    return None
+                # A row someone has already moved through review keeps its status.
+                if existing.status != Devotional.Status.DRAFT:
+                    data.pop('status', None)
+                # Likewise its verse: a page that lost its Memorise section must
+                # not take the Verse of the Day off a published day.
+                if (
+                    existing.status == Devotional.Status.PUBLISHED
+                    and not (
+                        (data.get('memory_verse_passage') or '').strip()
+                        and (data.get('memory_verse_content') or '').strip()
+                    )
+                ):
+                    data.pop('memory_verse_passage', None)
+                    data.pop('memory_verse_content', None)
+                from content.services.daily import resync_derived_rows
+                before = {
+                    field: getattr(existing, field)
+                    for field in ('memory_verse_passage', 'memory_verse_content', 'action_point')
+                }
+                for field, value in data.items():
+                    setattr(existing, field, value)
+                existing.save()
+                # A re-scrape that corrects the day carries the new verse and Action
+                # Point through to the Verse of the Day and the challenge.
+                resync_derived_rows(existing, before)
+                devotional = existing
+                logger.info(f"Updated existing devotional for {target_date}")
+            else:
+                devotional = Devotional.objects.create(**data)
 
-        # The scraper writes the verse as text. The Verse of the Day is a
-        # `MemoryVerse` row, and a scraped devotional is saved as published
-        # without passing through review, which is the only other place that
-        # row is made. Without this the reading showed the verse while the
-        # Today card, the reminders and the Console all saw a day with none.
-        from content.services.daily import ensure_daily_challenge, ensure_primary_memory_verse
-        ensure_primary_memory_verse(devotional)
-        # The same gap, one card along: the day's challenge is its own row too.
-        ensure_daily_challenge(devotional)
+            # The scraper writes the verse as text. The Verse of the Day is a
+            # `MemoryVerse` row, and a scraped devotional is saved as published
+            # without passing through review, which is the only other place that
+            # row is made. Without this the reading showed the verse while the
+            # Today card, the reminders and the Console all saw a day with none.
+            from content.services.daily import ensure_daily_challenge, ensure_primary_memory_verse
+            ensure_primary_memory_verse(devotional)
+            # The same gap, one card along: the day's challenge is its own row too.
+            ensure_daily_challenge(devotional)
 
         logger.info(f"Successfully saved devotional for {target_date}: {devotional.title}")
 

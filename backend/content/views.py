@@ -96,7 +96,16 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
         elif self.action == 'list':
             return DevotionalListSerializer
         return DevotionalDetailSerializer
-    
+
+    # Fields other rows are copied from: see `daily.resync_derived_rows`.
+    DERIVED_FROM = ('memory_verse_passage', 'memory_verse_content', 'action_point')
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        before = {field: getattr(serializer.instance, field) for field in self.DERIVED_FROM}
+        devotional = serializer.save()
+        daily.resync_derived_rows(devotional, before)
+
     def get_queryset(self):
         # DevotionalDetailSerializer.get_memory_verse walks obj.memory_verses,
         # and the detail payload also reads scripture_references and
