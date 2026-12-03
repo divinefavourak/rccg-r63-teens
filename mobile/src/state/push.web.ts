@@ -92,8 +92,20 @@ async function send(current: PushSubscription): Promise<string | null> {
   return address.endpoint;
 }
 
+/** The registration under way, so a launch and a resume do not race. */
+let registering: Promise<void> | null = null;
+
 /** Tell the server how to reach this browser, when something has changed. */
-async function register(userId: string): Promise<void> {
+function register(userId: string): Promise<void> {
+  if (!registering) {
+    registering = registerNow(userId).finally(() => {
+      registering = null;
+    });
+  }
+  return registering;
+}
+
+async function registerNow(userId: string): Promise<void> {
   try {
     let current = await subscription(true);
     if (!current) return;
@@ -183,7 +195,17 @@ export function usePushSync(userId: string | undefined, ready: boolean): void {
 
   useEffect(() => {
     signedIn = userId;
-    if (userId && readStatus() === 'granted') register(userId);
+    if (!userId) return;
+    const check = () => {
+      if (document.visibilityState === 'visible' && readStatus() === 'granted') register(userId);
+    };
+    check();
+    // An installed web app is mostly resumed, not reloaded: an iPhone keeps it
+    // for days. Checking only at launch, it would never reach the daily
+    // re-send that finds out the push service killed its address. The day
+    // limit inside `register` keeps this to one request a day.
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
   }, [userId]);
 
   useEffect(() => {
