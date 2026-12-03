@@ -222,6 +222,20 @@ class DeviceDeliveryTests(TestCase):
         self.assertIsNone(notification.pushed_at)
 
 
+    def test_an_uninstalled_app_is_not_reported_as_an_error(self):
+        # Sentry turns every logged error into an issue; a retired phone or
+        # browser is routine housekeeping (Sentry RCCG-R63-TEENS-6).
+        services.register_device(self.user, TOKEN)
+
+        with mock.patch.object(
+                push.LoggingDevicePushBackend, 'send', side_effect=push.PushDeviceGone(TOKEN)):
+            with self.assertNoLogs('notifications.services', level='ERROR'):
+                notification = services.send(
+                    self.user, NotificationType.SYSTEM, 'Hi', 'There', at=NOON)
+
+        self.assertIsNotNone(notification)
+        self.assertIsNone(notification.pushed_at)
+
 @override_settings(NOTIFICATIONS_DEVICE_PUSH_BACKEND='notifications.push.ExpoPushBackend')
 class ExpoBackendTests(TestCase):
 

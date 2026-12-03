@@ -59,6 +59,37 @@ class ProfileNameTests(APITestCase):
         self.assertEqual(self.user.get_full_name(), 'Chife')
 
 
+
+class FavoriteTests(APITestCase):
+    """Saving a devotional from the app (Sentry RCCG-R63-TEENS-5).
+
+    The view and the serializer both passed `profile`, so every save
+    answered 500 and the app's bookmark quietly undid itself.
+    """
+
+    url = '/api/v1/profiles/favorites/'
+    body = {'content_type': 'devotional',
+            'content_id': 'ccefdcc8-b636-4d27-93aa-4ff666f8d4bb'}
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='fav123456', email='fav@example.com', password='testpass123')
+        self.profile = TeenProfile.objects.create(user=self.user, gender='female')
+        self.client.force_authenticate(user=self.user)
+
+    def test_saving_a_devotional_works(self):
+        response = self.client.post(self.url, self.body, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.profile.favorites.count(), 1)
+
+    def test_saving_twice_keeps_one_row(self):
+        self.client.post(self.url, self.body, format='json')
+        response = self.client.post(self.url, self.body, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.profile.favorites.count(), 1)
+
 class ProfileEditTests(APITestCase):
     """A teen can edit the details that describe them.
 
