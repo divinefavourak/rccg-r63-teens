@@ -444,6 +444,43 @@ class DraftDevotionalPartsArePrivateTests(APITestCase):
         self.assertIn(str(self.draft_verse.id), self._ids(reverse('memory-verse-list')))
 
 
+class PublishedAtTests(TestCase):
+    """
+    The scraper and the admin set `status` directly. The reminder ladder reads
+    `published_at` to tell a late devotional from an on-time one, so every
+    path that publishes must leave it set.
+    """
+
+    def test_saving_as_published_stamps_the_moment(self):
+        devotional = make_devotional(datetime.date(2026, 7, 1))
+
+        self.assertIsNotNone(devotional.published_at)
+
+    def test_a_draft_has_none(self):
+        devotional = make_devotional(
+            datetime.date(2026, 7, 2), status=Devotional.Status.DRAFT)
+
+        self.assertIsNone(devotional.published_at)
+
+    def test_a_status_only_save_still_stores_it(self):
+        devotional = make_devotional(
+            datetime.date(2026, 7, 3), status=Devotional.Status.DRAFT)
+        devotional.status = Devotional.Status.PUBLISHED
+        devotional.save(update_fields=['status'])
+
+        devotional.refresh_from_db()
+        self.assertIsNotNone(devotional.published_at)
+
+    def test_an_existing_stamp_is_kept(self):
+        devotional = make_devotional(datetime.date(2026, 7, 4))
+        first = devotional.published_at
+
+        devotional.title = 'Edited'
+        devotional.save()
+
+        self.assertEqual(devotional.published_at, first)
+
+
 class PublishActionTests(TestCase):
     """
     The admin's bulk publish must go through the review service — not a bulk

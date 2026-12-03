@@ -29,11 +29,14 @@ def make_user(username='teen'):
         username=username, email=f'{username}@example.com', password='x')
 
 
-def make_devotional(on=None):
+def make_devotional(on=None, published_at=None):
     on = on or app_today()
     devotional = Devotional.objects.create(
         date=on, title='Chosen', slug=f'chosen-{on}', content='Body.',
         status=Devotional.Status.PUBLISHED,
+        # 00:10 is when the scrape runs. Left empty, the model stamps the real
+        # clock time, and the tests would change with the hour they run at.
+        published_at=published_at or at(0, 10, on),
     )
     MemoryVerse.objects.create(
         devotional=devotional, is_primary=True,
@@ -220,6 +223,96 @@ class DispatchTests(TestCase):
 
         self.assertEqual(
             Notification.objects.filter(user=traveller).count(), 0)
+
+
+class LateDevotionalTests(TestCase):
+    """
+    The devotional went live after the morning rung time. The morning rung
+    found nothing then, so it goes out at the first tick after publication.
+    """
+
+    def setUp(self):
+        self.user = make_user()
+        subscribe(self.user)
+        services.preferences_for(self.user)     # Standard: morning 06:30
+
+    def reminders(self):
+        return Notification.objects.filter(
+            user=self.user, notification_type=NotificationType.HABIT_REMINDER)
+
+    def test_a_late_devotional_is_announced_at_the_next_tick(self):
+        self.assertEqual(ladder.dispatch(now=at(6, 32)), 0)    # nothing yet
+
+        make_devotional(published_at=at(9, 0))
+        sent = ladder.dispatch(now=at(9, 2))
+
+        self.assertEqual(sent, 1)
+        reminder = self.reminders().get()
+        self.assertEqual(reminder.rung, LadderRung.MORNING)
+        self.assertEqual(reminder.title, "Today's devotional is here")
+        self.assertEqual(reminder.body,
+                         "Today's devotional and memory verse are ready.")
+        self.assertIsNotNone(reminder.pushed_at)
+
+    def test_it_is_announced_once(self):
+        make_devotional(published_at=at(9, 0))
+
+        for tick in (at(9, 2), at(9, 7), at(11, 0), at(13, 32)):
+            ladder.dispatch(now=tick)
+
+        self.assertEqual(self.reminders().count(), 1)
+
+    def test_the_evening_rung_still_follows(self):
+        make_devotional(published_at=at(9, 0))
+
+        ladder.dispatch(now=at(9, 2))
+        ladder.dispatch(now=at(18, 32))
+
+        self.assertEqual(
+            sorted(self.reminders().values_list('rung', flat=True)),
+            [LadderRung.EVENING, LadderRung.MORNING],
+        )
+
+    def test_one_push_when_it_lands_as_another_rung_falls_due(self):
+        make_devotional(published_at=at(18, 30))
+
+        ladder.dispatch(now=at(18, 32))
+
+        self.assertEqual(self.reminders().get().rung, LadderRung.MORNING)
+
+    def test_an_on_time_devotional_is_not_announced_again_later(self):
+        """A teen who signs up at 15:00 is not told about the 00:10 devotional."""
+        make_devotional()
+
+        ladder.dispatch(now=at(15, 2))
+
+        self.assertEqual(self.reminders().count(), 0)
+
+    def test_nothing_if_they_have_already_read_it(self):
+        devotional = make_devotional(published_at=at(9, 0))
+        UserReadLog.objects.create(user=self.user, devotional=devotional)
+
+        ladder.dispatch(now=at(9, 2))
+
+        self.assertEqual(self.reminders().count(), 0)
+
+    def test_nothing_if_they_turned_the_morning_rung_off(self):
+        preference = services.preferences_for(self.user)
+        preference.morning_rung_enabled = False
+        preference.save()
+        make_devotional(published_at=at(9, 0))
+
+        ladder.dispatch(now=at(9, 2))
+
+        self.assertEqual(self.reminders().count(), 0)
+
+    def test_quiet_hours_still_hold(self):
+        make_devotional(published_at=at(22, 0))
+
+        ladder.dispatch(now=at(22, 2))
+
+        reminder = self.reminders().get()
+        self.assertIsNone(reminder.pushed_at)    # in the inbox, no buzz
 
 
 class CloseOutDayTests(TestCase):
