@@ -381,6 +381,7 @@ const DevotionalDetail = () => {
                 open={celebrating}
                 streak={celebrationDay}
                 onClose={endCelebration}
+                warm={isAuthenticated}
             />
         </SitePage>
     );

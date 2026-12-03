@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -57,6 +57,8 @@ export default function DevotionalScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
   /** The short celebration after "Mark as done". */
   const [celebrating, setCelebrating] = useState(false);
+  /** Where a screen reader's focus goes back to when the celebration closes. */
+  const donePill = useRef<View>(null);
 
   const devotional = query.data;
   /** Where the Bible's back button returns to. */
@@ -241,6 +243,7 @@ export default function DevotionalScreen() {
 
               {done ? (
                 <View
+                  ref={donePill}
                   accessible
                   accessibilityLabel="Done for today"
                   className="h-12 w-full flex-row items-center justify-center gap-2 rounded-full bg-green-tonal"
@@ -290,7 +293,7 @@ export default function DevotionalScreen() {
         />
       </Sheet>
 
-      {celebrating && <DoneCelebration streak={streakAfter} onDone={endCelebration} />}
+      {celebrating && <DoneCelebration streak={streakAfter} onDone={endCelebration} returnFocusTo={donePill} />}
     </View>
   );
 }

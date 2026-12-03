@@ -53,8 +53,9 @@ Motion has three jobs: orient (where did that come from?), acknowledge (did that
 
 - Durations: 150–250ms standard transitions; 300–400ms only for celebration moments. Easing: standard decelerate for entrances, accelerate for exits.
 - Screen transitions: subtle slide/fade consistent with platform back gestures.
-- **Celebrations:** streak milestones and journey completions get one gentle, organic animation (a leaf unfurling beats confetti cannons). Max once per session. Never blocking; always skippable.
-- **Launch:** the one place motion is allowed to be a show. Opening the app grows the Faith Tribe tree out of the launch screen (trunk, flame, figures, heads, then the ring and lettering, a single burst of confetti, and the tagline in three beats) and opens it into the first screen: about 2.5 seconds to settle and 1 second to hand over. It plays once per cold start, never on returning to the app, waits on the finished badge if the app is still loading rather than cutting off, and a tap hurries it along. With reduced motion on it is the finished badge and a fade. This is deliberately outside the duration limits above; nothing else is.
+- **Celebrations:** journey completions get one gentle, organic animation (a leaf unfurling beats confetti cannons). Max once per session. Never blocking; always skippable.
+- **Launch:** the one place motion is allowed to be a show. Opening the app grows the Faith Tribe tree out of the launch screen (trunk, flame, figures, heads, then the ring and lettering, a single burst of confetti, and the tagline in three beats) and opens it into the first screen: about 2.5 seconds to settle and 1 second to hand over. It plays once per cold start, never on returning to the app, waits on the finished badge if the app is still loading rather than cutting off, and a tap hurries it along. With reduced motion on it is the finished badge and a fade. This is deliberately outside the duration limits above.
+- **The streak moment:** the second place motion is allowed to be a show (product decision, 2026-12-03: teens should *feel* the streak, not glance at it). After the day's reading is marked done, the streak counts up from 0 to today's number with a rising tick sound and a light haptic on each step, then lands with a heavy haptic, a whoosh-and-chime, a flare, a spark burst, a short shake and two shockwaves; this week's days and a Continue button follow. Sound respects the phone's silent switch and stays quiet while a talk is playing. A tap skips the count; it stays until Continue. With reduced motion on there is no count, burst, shake or spring: the final state fades in with a still flame. Like the launch, it is outside the duration limits above; nothing else is.
 - No looping attention-grabbers, no shaking badges, no pulsing dots.
 - All motion respects `prefers-reduced-motion`.
 
@@ -81,7 +82,7 @@ Motion has three jobs: orient (where did that come from?), acknowledge (did that
 
 - Every tap acknowledges within 100ms (state change, ripple, or skeleton).
 - Save action → icon fill + toast with Undo. Completion → checkmark draw-in + streak tick. Errors → inline, specific, recoverable (`06-user-flows.md` flow 25).
-- Haptics (where supported): one light tick for completion moments only. Sound: none, ever, outside media playback.
+- Haptics (where supported): one light tick for completion moments only. Sound: none, ever, outside media playback. The one exception to both is the streak moment (Motion, above): a light haptic and a rising tick for each step of its count, then a heavy haptic and a whoosh-and-chime when it lands. Its sound respects the phone's silent switch and stays quiet while a talk is playing.
 - Pull-to-refresh on feeds; the refresh indicator is the leaf motif — small identity moments compound.
 
 ## Loading states

@@ -38,6 +38,13 @@ export function videoSourceOf(episode: MediaEpisode): string | null {
 }
 
 /**
+ * The app's audio mode: a talk should be audible with the phone on silent, and
+ * keep going when the screen locks. The streak sounds switch it for their own
+ * moment and put this back (`src/components/streakSounds.ts`).
+ */
+export const MEDIA_AUDIO_MODE = { playsInSilentMode: true, shouldPlayInBackground: true } as const;
+
+/**
  * The one audio player, held above the navigator.
  *
  * It lives here rather than in the player screen so the sound carries on when
@@ -56,7 +63,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // A talk should be audible with the phone on silent, and keep going when
     // the screen locks. A failure here only costs those two niceties.
-    setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true }).catch(() => {});
+    setAudioModeAsync(MEDIA_AUDIO_MODE).catch(() => {});
   }, []);
 
   const start = useCallback(
