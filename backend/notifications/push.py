@@ -67,6 +67,29 @@ class LoggingPushBackend(BasePushBackend):
         return True
 
 
+# How long a browser's push service holds a message for a device it cannot
+# reach right now: a phone asleep, a laptop with the browser closed. pywebpush
+# defaults to 0, "deliver this instant or drop it", and the push service still
+# answers 201, so the server thought every push had gone while most were
+# thrown away unseen.
+#
+# A reminder is worth something only on the day, within a few hours. A ticket
+# or payment receipt is worth delivering whenever the phone wakes.
+WEB_PUSH_TTL_SECONDS = {
+    'habit_reminder': 4 * 60 * 60,
+    'announcement': 24 * 60 * 60,
+    'event': 24 * 60 * 60,
+    'system': 24 * 60 * 60,
+    'transactional': 3 * 24 * 60 * 60,
+}
+DEFAULT_WEB_PUSH_TTL_SECONDS = 24 * 60 * 60
+
+
+def web_push_ttl(notification):
+    return WEB_PUSH_TTL_SECONDS.get(
+        notification.notification_type, DEFAULT_WEB_PUSH_TTL_SECONDS)
+
+
 class WebPushBackend(BasePushBackend):
     """
     Real PWA delivery via VAPID WebPush.
@@ -104,6 +127,7 @@ class WebPushBackend(BasePushBackend):
                 data=json.dumps(payload_for(notification)),
                 vapid_private_key=private_key,
                 vapid_claims={'sub': f'mailto:{admin_email}'},
+                ttl=web_push_ttl(notification),
             )
         except WebPushException as exc:
             status = getattr(getattr(exc, 'response', None), 'status_code', None)

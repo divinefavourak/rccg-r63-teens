@@ -443,3 +443,39 @@ class InboxTests(DaytimeMixin, TestCase):
         services.send(self.other, NotificationType.SYSTEM, 'Theirs', 'B')
 
         self.assertEqual(services.inbox(self.user).count(), 0)
+
+
+@override_settings(VAPID_PRIVATE_KEY='private', VAPID_ADMIN_EMAIL='ops@example.com')
+class WebPushTtlTests(DaytimeMixin, TestCase):
+    """
+    pywebpush's default TTL is 0: the push service drops the message unless the
+    device is reachable that instant, and still answers 201. Phones asleep and
+    closed browsers never saw a thing.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.user = make_user()
+        self.subscription = subscribe(self.user)
+
+    def _ttl_for(self, notification_type):
+        from notifications import push
+
+        notification = services.send(self.user, notification_type, 'Hi', 'There')
+        with mock.patch('pywebpush.webpush') as webpush:
+            push.WebPushBackend().send(self.subscription, notification)
+        return webpush.call_args.kwargs['ttl']
+
+    def test_every_push_is_held_for_a_device_that_is_asleep(self):
+        for notification_type in NotificationType.values:
+            with self.subTest(notification_type):
+                Notification.objects.all().delete()
+                self.assertGreater(self._ttl_for(notification_type), 0)
+
+    def test_a_reminder_expires_the_same_day(self):
+        self.assertLessEqual(
+            self._ttl_for(NotificationType.HABIT_REMINDER), 6 * 60 * 60)
+
+    def test_a_receipt_waits_for_the_phone(self):
+        self.assertGreaterEqual(
+            self._ttl_for(NotificationType.TRANSACTIONAL), 24 * 60 * 60)
