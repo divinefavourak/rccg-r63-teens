@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
+import { X } from 'lucide-react';
 import { EASE_OUT } from './motion';
 
 /*
@@ -62,6 +63,19 @@ const DoneCelebration = ({ open, streak, onClose }: Props) => {
                     exit={{ opacity: 0, transition: { duration: 0.26, ease: EASE_OUT } }}
                     transition={{ duration: 0.24, ease: EASE_OUT }}
                 >
+                    {/* Clicking anywhere closes it too; this is the control a
+                        keyboard or screen reader can find by name. */}
+                    <button
+                        type="button"
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            onClose();
+                        }}
+                        aria-label="Close celebration"
+                        className="absolute right-4 top-4 inline-flex h-11 w-11 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                    >
+                        <X size={22} aria-hidden />
+                    </button>
                     <div className="relative flex items-center justify-center" style={{ width: DISC, height: DISC }}>
                         <m.div
                             aria-hidden

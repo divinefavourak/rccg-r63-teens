@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
+  ReduceMotion,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -45,11 +46,20 @@ const SPARKS: { angle: number; distance: number; color: string; size: number; de
   { angle: 250, distance: 90, color: POP.pink, size: 7, delay: 100 },
 ];
 
+/**
+ * Reanimated's default (`ReduceMotion.System`) finishes a timing at once when
+ * the system asks for less motion, and on Android that is also any phone in
+ * battery saver, which would cut even the fades. Motion here is gated by the
+ * person's own setting instead (`still`): transforms are switched off there,
+ * and the fades always run.
+ */
+const TIMING = { easing: EASE_OUT, reduceMotion: ReduceMotion.Never } as const;
+
 /** A 0 → 1 value that starts after `delay` ms and takes `duration` ms. */
 function useEntrance(delay: number, duration: number): SharedValue<number> {
   const progress = useSharedValue(0);
   useEffect(() => {
-    progress.value = withDelay(delay, withTiming(1, { duration, easing: EASE_OUT }));
+    progress.value = withDelay(delay, withTiming(1, { duration, ...TIMING }), ReduceMotion.Never);
   }, [progress, delay, duration]);
   return progress;
 }
@@ -124,7 +134,7 @@ export function DoneCelebration({
 
   const dismiss = useMemo(
     () => () => {
-      leave.value = withTiming(0, { duration: LEAVE_MS, easing: EASE_OUT }, (finished) => {
+      leave.value = withTiming(0, { duration: LEAVE_MS, ...TIMING }, (finished) => {
         if (finished) runOnJS(onDone)();
       });
     },
