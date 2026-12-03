@@ -233,6 +233,28 @@ class DevotionalCreateUpdateSerializer(serializers.ModelSerializer):
             'anchor_scripture': {'required': False, 'allow_blank': True},
         }
 
+    def validate(self, attrs):
+        """
+        A published devotional keeps its memory verse.
+
+        That verse is the Verse of the Day, and publishing requires one
+        (`daily.validate_publishable`). Clearing it on a live day would leave
+        Today showing a verse the reading no longer has.
+        """
+        attrs = super().validate(attrs)
+        instance = self.instance
+        if instance is not None and instance.status == Devotional.Status.PUBLISHED:
+            errors = {
+                field: 'A published devotional needs its memory verse: it is the Verse of the Day.'
+                for field in ('memory_verse_passage', 'memory_verse_content')
+                if field in attrs
+                and not (attrs[field] or '').strip()
+                and (getattr(instance, field) or '').strip()
+            }
+            if errors:
+                raise serializers.ValidationError(errors)
+        return attrs
+
 
 # =====================
 # MANUAL SERIALIZERS

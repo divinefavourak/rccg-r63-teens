@@ -176,8 +176,12 @@ def resync_derived_rows(devotional, before):
     left Today showing the old verse and the old challenge.
 
     `before` holds those three fields as they were before the edit. A row is
-    rewritten only while it still says what the old text said, so a verse or a
-    challenge someone set by hand is left alone.
+    rewritten only while it is still an untouched copy of the old text, so a
+    verse or a challenge someone set or changed by hand is left alone.
+
+    Clearing the verse removes its copy from a draft. A published devotional
+    cannot lose its verse: the serializer refuses that edit, since the verse is
+    the Verse of the Day.
     """
     from profiles.models import DailyChallenge
 
@@ -185,17 +189,24 @@ def resync_derived_rows(devotional, before):
     old_text = (before.get('memory_verse_content') or '').strip()
     reference = (devotional.memory_verse_passage or '').strip()
     text = (devotional.memory_verse_content or '').strip()
-    if (reference, text) != (old_reference, old_text) and reference and text:
+    if (reference, text) != (old_reference, old_text):
         verse = primary_memory_verse(devotional)
-        if verse is None:
+        # What `ensure_primary_memory_verse` writes, and nothing since: the
+        # same reference and text, and no link into the Bible.
+        copied = (
+            verse is not None
+            and verse.start_verse_id is None
+            and verse.reference_display.strip() == old_reference[:255]
+            and verse.text_override.strip() == old_text
+        )
+        if not (reference and text):
+            if copied:
+                verse.delete()
+        elif verse is None:
             ensure_primary_memory_verse(devotional)
-        elif verse.reference_display.strip() == old_reference:
+        elif copied:
             verse.reference_display = reference[:255]
             verse.text_override = text
-            # The links pointed at the old passage.
-            verse.start_verse = None
-            verse.end_verse = None
-            verse.translation = None
             verse.save()
 
     old_action = _one_line(before.get('action_point'))

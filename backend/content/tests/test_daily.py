@@ -817,6 +817,36 @@ class EditPublishedDevotionalTests(APITestCase):
         verse.refresh_from_db()
         self.assertEqual(verse.reference_display, 'John 15:14')
 
+    def test_verse_text_changed_by_hand_is_left_alone(self):
+        verse = daily.primary_memory_verse(self.devotional)
+        verse.text_override = 'Ye are bought with a price (a hand-picked translation).'
+        verse.save()
+
+        self.edit(memory_verse_passage='Proverbs 13:20', memory_verse_content='He that walketh...')
+
+        verse.refresh_from_db()
+        self.assertEqual(verse.reference_display, '1 Corinthians 6:20')
+        self.assertEqual(
+            verse.text_override, 'Ye are bought with a price (a hand-picked translation).',
+        )
+
+    def test_a_published_devotional_cannot_lose_its_memory_verse(self):
+        response = self.edit(memory_verse_passage='')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('memory_verse_passage', response.data)
+        self.devotional.refresh_from_db()
+        self.assertEqual(self.devotional.memory_verse_passage, '1 Corinthians 6:20')
+        self.assertIsNotNone(daily.primary_memory_verse(self.devotional))
+
+    def test_clearing_a_drafts_memory_verse_removes_the_copy(self):
+        Devotional.objects.filter(pk=self.devotional.pk).update(status=Devotional.Status.DRAFT)
+
+        response = self.edit(memory_verse_passage='', memory_verse_content='')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertFalse(self.devotional.memory_verses.exists())
+
     def test_the_challenge_follows_a_changed_action_point(self):
         from profiles.models import DailyChallenge
 
@@ -846,3 +876,37 @@ class EditPublishedDevotionalTests(APITestCase):
         self.assertEqual(
             DailyChallenge.objects.get(challenge_date=self.DAY).description, 'Pray for a friend',
         )
+
+    def test_a_failed_resync_rolls_the_rescrape_back_so_a_retry_applies_it(self):
+        from content.services.devotional_scraper import scrape_and_save_devotional
+
+        scraped = {
+            'date': self.DAY,
+            'title': 'Be Cautious Of Online Friendships II',
+            'content': 'The right message.',
+            'memory_verse_passage': 'Proverbs 13:20',
+            'memory_verse_content': 'He that walketh...',
+            'status': 'published',
+        }
+
+        def scrape(**patches):
+            with mock.patch(
+                'content.services.devotional_scraper.RCCGOnlineScraper.scrape', return_value=None,
+            ), mock.patch(
+                'content.services.devotional_scraper.DevotionalScraper.scrape',
+                return_value=dict(scraped),
+            ):
+                if patches:
+                    with mock.patch(
+                        'content.services.daily.resync_derived_rows', **patches,
+                    ):
+                        return scrape_and_save_devotional(self.DAY, force=True)
+                return scrape_and_save_devotional(self.DAY, force=True)
+
+        self.assertIsNone(scrape(side_effect=RuntimeError('database went away')))
+        self.devotional.refresh_from_db()
+        self.assertEqual(self.devotional.title, 'Fuss About Smoking')
+
+        scrape()
+        verse = daily.primary_memory_verse(Devotional.objects.get(pk=self.devotional.pk))
+        self.assertEqual(verse.reference_display, 'Proverbs 13:20')
