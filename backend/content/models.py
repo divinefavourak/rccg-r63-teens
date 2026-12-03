@@ -14,6 +14,7 @@ from django.db import models
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.text import slugify
 from common.models import (
     TimestampMixin, UUIDMixin, PublishableMixin, ReviewableMixin,
@@ -104,6 +105,14 @@ class Devotional(UUIDMixin, TimestampMixin, PublishableMixin, ReviewableMixin,
     def save(self, *args, **kwargs):
         if not self.slug:
             self.slug = slugify(f"{self.date}-{self.title}")[:300]
+        # The scraper and the Django admin set `status` directly, without
+        # publish(). Stamp the moment here so every path records when the day's
+        # reading went live; the reminder ladder reads it to spot a late one.
+        if self.status == self.Status.PUBLISHED and self.published_at is None:
+            self.published_at = timezone.now()
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None:
+                kwargs['update_fields'] = {*update_fields, 'published_at'}
         super().save(*args, **kwargs)
     
     @property

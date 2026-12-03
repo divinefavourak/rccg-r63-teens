@@ -66,6 +66,14 @@ RUNG_COPY = {
     ),
 }
 
+# The morning rung, sent late because the devotional itself was late. Same
+# invitation, but "Good morning!" would be wrong at 11:00, so the title says
+# what happened instead.
+LATE_MORNING_COPY = (
+    "Today's devotional is here",
+    "Today's devotional and memory verse are ready.",
+)
+
 
 def dedupe_key(on, rung):
     """One rung, one day, one send — however many times the beat task fires."""
@@ -102,6 +110,29 @@ def due_rungs(preference, local_now, window_minutes=TICK_MINUTES):
     return due
 
 
+def arrived_late(preference, devotional, local_now):
+    """
+    Did today's devotional go live after this teen's morning rung time?
+
+    Then the morning rung found no devotional and sent nothing, and the teen
+    has not been told it is ready. The first tick after it goes live sends the
+    morning rung late instead, so "whenever it's published" means within one
+    tick. The rung's dedupe key makes it once a day however many ticks follow.
+
+    Judged on when the devotional went live, not on whether a morning
+    notification exists, so a teen who signs up at 15:00 is not greeted with a
+    "ready" push for a devotional that was there all along.
+    """
+    if LadderRung.MORNING not in preference.active_rungs():
+        return False
+    went_live = devotional.published_at or devotional.created_at
+    morning_at = datetime.combine(
+        local_now.date(), preference.rung_time(LadderRung.MORNING),
+        tzinfo=local_now.tzinfo,
+    )
+    return morning_at < went_live <= local_now
+
+
 def _devotional_context():
     """
     Today's devotional and its verse — the day's one message, which the reminder
@@ -120,6 +151,21 @@ def _devotional_context():
     return devotional, verse
 
 
+def _mornings_already_sent(now):
+    """
+    (user id, dedupe key) of every morning rung written in the last two days.
+
+    One query per tick, so that once a late devotional has been announced the
+    rest of the day's ticks are quiet no-ops, not a caught duplicate per teen.
+    Two days covers every timezone's "today".
+    """
+    return set(
+        Notification.objects
+        .filter(rung=LadderRung.MORNING, created_at__gte=now - timedelta(days=2))
+        .values_list('user_id', 'dedupe_key')
+    )
+
+
 def _has_completed(user, devotional):
     from content.models import UserReadLog
 
@@ -128,9 +174,9 @@ def _has_completed(user, devotional):
     return UserReadLog.objects.filter(user=user, devotional=devotional).exists()
 
 
-def send_rung(user, rung, devotional, verse, local_now):
+def send_rung(user, rung, devotional, verse, local_now, copy=None):
     """Send one rung. Idempotent for the (user, day, rung)."""
-    title, body = RUNG_COPY[rung]
+    title, body = copy or RUNG_COPY[rung]
 
     data = {}
     deep_link = '/today'
@@ -168,6 +214,10 @@ def dispatch(now=None, window_minutes=TICK_MINUTES):
       2. a rung of their preset is due in this window, in their own timezone;
       3. today's devotional exists and they have not completed it.
 
+    A devotional that went live after a teen's morning rung time counts as a
+    due morning rung, sent late (`arrived_late`), and it is the only push that
+    tick: one "it's here" message, not that plus whatever rung fell due too.
+
     (3) is what makes the ladder completion-aware. It is evaluated *now*, at fire
     time, not when the day began — so a teen who read their devotional at 07:00
     gets nothing at 13:30, with no cancellation machinery involved.
@@ -183,6 +233,7 @@ def dispatch(now=None, window_minutes=TICK_MINUTES):
         return 0
 
     sent = 0
+    mornings_sent = None
     preferences = (
         NotificationPreference.objects
         .filter(habit_reminders_enabled=True)
@@ -191,7 +242,14 @@ def dispatch(now=None, window_minutes=TICK_MINUTES):
 
     for preference in preferences.iterator():
         local_now = _local_now(preference, now)
-        rungs = due_rungs(preference, local_now, window_minutes)
+        late = arrived_late(preference, devotional, local_now)
+        if late:
+            if mornings_sent is None:
+                mornings_sent = _mornings_already_sent(now)
+            morning_key = dedupe_key(local_now.date(), LadderRung.MORNING)
+            late = (preference.user_id, morning_key) not in mornings_sent
+        rungs = [LadderRung.MORNING] if late else due_rungs(
+            preference, local_now, window_minutes)
         if not rungs:
             continue
 
@@ -199,7 +257,8 @@ def dispatch(now=None, window_minutes=TICK_MINUTES):
             continue
 
         for rung in rungs:
-            if send_rung(preference.user, rung, devotional, verse, local_now):
+            copy = LATE_MORNING_COPY if late else None
+            if send_rung(preference.user, rung, devotional, verse, local_now, copy=copy):
                 sent += 1
 
     return sent

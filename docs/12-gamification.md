@@ -38,6 +38,8 @@ Streaks are habit infrastructure, and habits need cues. Faith Tribe deliberately
 | Evening | ~18:30 | Warm streak preservation | "Keep your streak alive. Today's devotional is still waiting." |
 | Final | ~20:45 (always before quiet hours) | Open door | "There's still time to continue today's journey." |
 
+**A late devotional:** if the day's devotional goes live after a teen's morning time, the morning rung found nothing to send. It goes out instead at the first tick after publication (within 5 minutes), titled "Today's devotional is here" with the morning body ("Today's devotional and memory verse are ready."). It is still the morning rung: once a day, only if the morning rung is on, never with another rung in the same tick, and quiet hours still apply. A devotional that was on time is never announced again, so a teen who signs up at 15:00 gets no "it's here" push.
+
 **Intensity presets** (Settings → Notification preferences): **Gentle** (morning only) · **Standard** (morning + evening — the default) · **Committed** (full ladder). Every rung is individually toggleable and time-adjustable. The teen chooses how much help they want; the app never chooses for them upward.
 
 **Intelligent timing (V2):** the ladder learns each teen's habitual window. A teen who consistently completes at 21:00 gets a later, compressed ladder; a 06:20 reader may only ever see rung 1. Signals: historical completion times, day-of-week patterns (school vs. Saturday vs. Sunday), and recent misses. The model shifts *when* rungs fire, never *how many* beyond the chosen preset.
