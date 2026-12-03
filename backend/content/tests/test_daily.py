@@ -830,6 +830,19 @@ class EditPublishedDevotionalTests(APITestCase):
             verse.text_override, 'Ye are bought with a price (a hand-picked translation).',
         )
 
+    def test_a_verse_given_a_translation_by_hand_is_left_alone(self):
+        from bible.tests.base import make_translation
+
+        verse = daily.primary_memory_verse(self.devotional)
+        verse.translation = make_translation(code='KJV', is_default=False)
+        verse.save()
+
+        self.edit(memory_verse_passage='Proverbs 13:20', memory_verse_content='He that walketh...')
+
+        verse.refresh_from_db()
+        self.assertEqual(verse.reference_display, '1 Corinthians 6:20')
+        self.assertEqual(verse.text_override, 'For ye are bought with a price...')
+
     def test_a_published_devotional_cannot_lose_its_memory_verse(self):
         response = self.edit(memory_verse_passage='')
 
@@ -910,3 +923,26 @@ class EditPublishedDevotionalTests(APITestCase):
         scrape()
         verse = daily.primary_memory_verse(Devotional.objects.get(pk=self.devotional.pk))
         self.assertEqual(verse.reference_display, 'Proverbs 13:20')
+
+    def test_a_rescrape_with_no_verse_keeps_the_published_verse_of_the_day(self):
+        from content.services.devotional_scraper import scrape_and_save_devotional
+
+        scraped = {
+            'date': self.DAY,
+            'title': 'Be Cautious Of Online Friendships II',
+            'content': 'The right message.',
+            'memory_verse_passage': '',
+            'memory_verse_content': '',
+        }
+        with mock.patch(
+            'content.services.devotional_scraper.RCCGOnlineScraper.scrape', return_value=None,
+        ), mock.patch(
+            'content.services.devotional_scraper.DevotionalScraper.scrape',
+            return_value=dict(scraped),
+        ):
+            scrape_and_save_devotional(self.DAY, force=True)
+
+        devotional = Devotional.objects.get(pk=self.devotional.pk)
+        self.assertEqual(devotional.title, 'Be Cautious Of Online Friendships II')
+        self.assertEqual(devotional.memory_verse_passage, '1 Corinthians 6:20')
+        self.assertEqual(daily.primary_memory_verse(devotional).reference_display, '1 Corinthians 6:20')

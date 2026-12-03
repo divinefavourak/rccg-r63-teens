@@ -1023,6 +1023,17 @@ def scrape_and_save_devotional(
                 # A row someone has already moved through review keeps its status.
                 if existing.status != Devotional.Status.DRAFT:
                     data.pop('status', None)
+                # Likewise its verse: a page that lost its Memorise section must
+                # not take the Verse of the Day off a published day.
+                if (
+                    existing.status == Devotional.Status.PUBLISHED
+                    and not (
+                        (data.get('memory_verse_passage') or '').strip()
+                        and (data.get('memory_verse_content') or '').strip()
+                    )
+                ):
+                    data.pop('memory_verse_passage', None)
+                    data.pop('memory_verse_content', None)
                 from content.services.daily import resync_derived_rows
                 before = {
                     field: getattr(existing, field)

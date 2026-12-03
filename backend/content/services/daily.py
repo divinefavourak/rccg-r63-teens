@@ -180,8 +180,8 @@ def resync_derived_rows(devotional, before):
     verse or a challenge someone set or changed by hand is left alone.
 
     Clearing the verse removes its copy from a draft. A published devotional
-    cannot lose its verse: the serializer refuses that edit, since the verse is
-    the Verse of the Day.
+    never loses its verse here: the serializer refuses that edit, and a
+    re-scrape that finds no verse keeps the one it has.
     """
     from profiles.models import DailyChallenge
 
@@ -192,15 +192,18 @@ def resync_derived_rows(devotional, before):
     if (reference, text) != (old_reference, old_text):
         verse = primary_memory_verse(devotional)
         # What `ensure_primary_memory_verse` writes, and nothing since: the
-        # same reference and text, and no link into the Bible.
+        # same reference and text, no link into the Bible, no translation.
         copied = (
             verse is not None
             and verse.start_verse_id is None
+            and verse.translation_id is None
             and verse.reference_display.strip() == old_reference[:255]
             and verse.text_override.strip() == old_text
         )
         if not (reference and text):
-            if copied:
+            # A published day keeps its Verse of the Day whatever its fields
+            # say; the API refuses that edit, and this guards every other path.
+            if copied and devotional.status != Devotional.Status.PUBLISHED:
                 verse.delete()
         elif verse is None:
             ensure_primary_memory_verse(devotional)
