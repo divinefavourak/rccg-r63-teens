@@ -80,10 +80,17 @@ export default function BibleScreen() {
   const [sheet, setSheet] = useState<'translation' | 'text' | null>(null);
 
   const passage = useScripture(book, chapter, translation);
-  // NLT, NKJV and The Message (API.Bible): on the web, each chapter shown is
-  // reported for fair use. Nothing happens on a phone or for other translations.
+  // NLT, NKJV and The Message (API.Bible): on the web, each time a chapter is
+  // on screen it is reported for fair use: when it loads, when the tab comes
+  // back into focus, and when the book picker or search closes over it again.
+  // Nothing happens on a phone or for other translations.
   const fumsToken = passage.data?.fums_token;
-  useEffect(() => reportScriptureView(fumsToken), [fumsToken]);
+  const chapterOnScreen = navigator === 'closed';
+  useFocusEffect(
+    useCallback(() => {
+      if (chapterOnScreen) reportScriptureView(fumsToken);
+    }, [fumsToken, chapterOnScreen]),
+  );
   const books = useBooks();
   const translations = useTranslations();
   const bookmarks = useBookmarks(!isGuest);
