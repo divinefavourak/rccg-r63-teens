@@ -23,7 +23,8 @@ CHAPTER_HTML = (
     'For <span class="wj">God</span> so loved &amp; gave.'
     '<span class="f"><span class="ft">A note that must not show.</span></span></p>'
     '<p class="p"><span data-number="17-18" data-sid="JHN 3:17-18" class="v">17-18</span>'
-    'Two joined.</p>'
+    'Two joined, to the <span class="nd">Lord</span>. <span class="wj">Blessed</span>'
+    '<span class="wj"><span class="it">are</span> they.</span></p>'
     '<p class="p"><span data-number="27-29a" data-pubnumber="27-29" data-sid="JHN 3:27-29a" '
     'class="v">27-29a</span> Up to half of 29.</p>'
     '<p class="p"><span data-number="29b-30" data-pubnumber="29-30" data-sid="JHN 3:29b-30" '
@@ -46,7 +47,7 @@ class SplitVersesTests(TestCase):
             apibible.split_verses(CHAPTER_HTML),
             [
                 (16, 16, 'For God so loved & gave.'),
-                (17, 18, 'Two joined.'),
+                (17, 18, 'Two joined, to the Lord. Blessed are they.'),
                 (27, 29, 'Up to half of 29.'),
                 (29, 30, 'The rest of 29, and 30.'),
             ],

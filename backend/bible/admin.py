@@ -46,7 +46,15 @@ class BibleTranslationAdmin(admin.ModelAdmin):
     fieldsets = (
         (None, {'fields': ('code', 'name', 'full_name', 'sort_order', 'is_active')}),
         ('Language', {'fields': ('language_code', 'language_name')}),
-        ('Source & offline', {'fields': ('source_type', 'is_offline_capable', 'is_default')}),
+        ('Source & offline', {
+            'fields': (
+                'source_type', 'remote_provider', 'remote_id', 'is_offline_capable', 'is_default',
+            ),
+            'description': (
+                'A remote translation is read from its provider by id (YouVersion or '
+                'API.Bible; blank provider means YouVersion).'
+            ),
+        }),
         ('Licensing', {
             'fields': (
                 'is_public_domain', 'copyright_notice', 'license_source', 'attribution_required',

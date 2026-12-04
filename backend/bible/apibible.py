@@ -47,8 +47,24 @@ CACHE_VERSION = 1
 _VERSE_MARK = re.compile(r'<span\b[^>]*\bclass="v"[^>]*>.*?</span>', re.S)
 _NUMBER = re.compile(r'\bdata-number="(\d+)[a-z]?(?:-(\d+)[a-z]?)?"')
 _NOTE = re.compile(r'<span\b[^>]*\bclass="f"[^>]*>.*?</span>', re.S)
-_TAG = re.compile(r'<[^>]+>')
+# A paragraph or poetry line (<p class="q1">) separates words. An inline span
+# (the divine name, words of Jesus, italics) goes without a space, or
+# "<span class="nd">Lord</span>." would read "Lord .", except between two
+# letters: NKJV sets its supplied words as spans right against the word before
+# ("Blessed</span><span class="wj"><span class="it">are"), with no space.
+_BLOCK = re.compile(r'</?(?:p|div|br|li|h\d)\b[^>]*>', re.I)
+_TAG = re.compile(r'(?:<[^>]+>)+')
 _SPACE = re.compile(r'\s+')
+
+
+def _plain(fragment):
+    text = _BLOCK.sub(' ', fragment)
+    text = _TAG.sub(
+        lambda m: ' ' if (m.start() and m.end() < len(text)
+                          and text[m.start() - 1].isalnum() and text[m.end()].isalnum()) else '',
+        text,
+    )
+    return _SPACE.sub(' ', html.unescape(text)).strip()
 
 
 def configured():
@@ -70,8 +86,7 @@ def split_verses(content):
         number = int(found.group(1))
         last = max(number, int(found.group(2))) if found.group(2) else number
         end = marks[i + 1].start() if i + 1 < len(marks) else len(content)
-        text = html.unescape(_TAG.sub(' ', content[mark.end():end]))
-        text = _SPACE.sub(' ', text).strip()
+        text = _plain(content[mark.end():end])
         if verses and verses[-1][0] == number:
             verses[-1] = (number, max(last, verses[-1][1]), f'{verses[-1][2]} {text}'.strip())
         elif text:

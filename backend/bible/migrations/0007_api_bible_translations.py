@@ -30,6 +30,12 @@ LICENSED = [
 def add(apps, schema_editor):
     BibleTranslation = apps.get_model('bible', 'BibleTranslation')
     for code, remote_id, name, full_name, order, notice in LICENSED:
+        taken = BibleTranslation.objects.filter(code__iexact=code).exclude(
+            source_type='remote', remote_provider='api_bible').exists()
+        if taken:
+            # A translation someone imported or made under this code is theirs:
+            # it is left as it is (and so is never deleted on the way back).
+            continue
         BibleTranslation.objects.update_or_create(
             code=code,
             defaults=dict(
