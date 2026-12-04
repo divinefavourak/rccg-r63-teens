@@ -111,10 +111,13 @@ the worker and beat (below), so a test that arrives proves delivery, not the clo
   never", and the push service still answered 201, so nearly every push to a
   sleeping phone was dropped without an error. Reminders are held 4 hours,
   receipts 3 days, everything else a day.
-- **Every web push is sent with `Urgency: high`**, so Apple's and Google's push
-  services deliver it at once, even to an iPhone or Android phone in low-power
-  mode, instead of holding it for the device's next wake-up. (Phones get the
-  same through Expo's `priority: high`.) How it looks on an iPhone (banner or
+- **Every web push is sent with `Urgency: high`**, which asks Apple's and
+  Google's push services to deliver it at once, low-power mode included, rather
+  than hold it for the device's next wake-up. (Phones ask the same through
+  Expo's `priority: high`.) It is a request, not a guarantee: a 201 from the
+  push service means it accepted the message, not that the device got it, and
+  a phone that is off or out of signal still gets it late or, past the TTL, not
+  at all. How it looks on an iPhone (banner or
   not) is the person's own Settings → Notifications → Faith Tribe.
 - **Registering again is always accepted.** `POST /notifications/push/` is an
   upsert on `endpoint`, and a browser sends the same endpoint again every day,
@@ -125,7 +128,8 @@ the worker and beat (below), so a test that arrives proves delivery, not the clo
   re-registration refused, the sign-out/sign-in one included).
 - **Phones show pushes as heads-up alerts (Android).** From build 15 the app
   makes a high-importance channel, `alerts`, so a message drops down over the
-  screen with sound and a buzz, and reports it on registering
+  screen with sound and a buzz (lock-screen text stays private), and reports it
+  on registering only if the channel was made
   (`PushDevice.channel`). The server sends each phone to the channel it reported
   and at `priority: high`; a phone on an older build reports none and keeps
   `default` (status bar only), because Expo does not show a push aimed at a

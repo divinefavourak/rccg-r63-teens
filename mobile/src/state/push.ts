@@ -38,8 +38,13 @@ const SUPPORTED = Platform.OS === 'ios' || Platform.OS === 'android';
 
 /** The Android channel pushes are shown in (see `readToken`). */
 const ALERTS_CHANNEL = 'alerts';
-/** What the server is told to send to: the channel on Android, nothing on iOS. */
-const CHANNEL = Platform.OS === 'android' ? ALERTS_CHANNEL : '';
+/**
+ * What the server is told to send to: `alerts` once this phone has made it,
+ * otherwise nothing (the server then uses `default`). Set by `readToken`, so a
+ * phone where making `alerts` failed is never sent there: Expo shows nothing
+ * for a channel the phone lacks. Always nothing on iOS.
+ */
+let channel = '';
 
 if (SUPPORTED) {
   // With the app open, a notification still shows as a banner. Silently, and
@@ -92,7 +97,7 @@ async function readToken(): Promise<string | null> {
     // never lets an app raise an existing channel's importance, so it is a new
     // channel rather than `default` turned up. `default` stays for the pushes
     // sent to it before this phone tells the server about `alerts`.
-    await Promise.all([
+    const [alerts] = await Promise.allSettled([
       Notifications.setNotificationChannelAsync(ALERTS_CHANNEL, {
         name: 'Notifications',
         description: 'Reminders, event updates, tickets and news from Faith Tribe',
@@ -101,14 +106,18 @@ async function readToken(): Promise<string | null> {
         vibrationPattern: [0, 220, 120, 220],
         enableLights: true,
         lightColor: '#10B981',
-        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        // On a locked phone the text shows only if the person's own lock-screen
+        // setting allows private content: a teen's reminders and ticket
+        // details are not for whoever picks the phone up.
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
         showBadge: true,
       }),
       Notifications.setNotificationChannelAsync('default', {
         name: 'Reminders and news',
         importance: Notifications.AndroidImportance.DEFAULT,
       }),
-    ]).catch(() => {});
+    ]);
+    channel = alerts.status === 'fulfilled' && alerts.value ? ALERTS_CHANNEL : '';
   }
 
   const projectId =
@@ -149,7 +158,7 @@ async function register(userId: string): Promise<void> {
   try {
     // The channel is in the mark, so a phone updated to a build with a new
     // channel tells the server at once, not up to a week later.
-    const mark = `${userId}|${token}|${CHANNEL}`;
+    const mark = `${userId}|${token}|${channel}`;
     const last = await AsyncStorage.getItem(REGISTERED_KEY);
     if (last) {
       const [savedMark, at] = last.split('@');
@@ -160,7 +169,7 @@ async function register(userId: string): Promise<void> {
       token,
       platform: Platform.OS,
       device_name: Device.deviceName ?? '',
-      channel: CHANNEL,
+      channel,
     });
     await AsyncStorage.multiSet([
       [TOKEN_KEY, token],
