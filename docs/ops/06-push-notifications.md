@@ -111,6 +111,11 @@ the worker and beat (below), so a test that arrives proves delivery, not the clo
   never", and the push service still answered 201, so nearly every push to a
   sleeping phone was dropped without an error. Reminders are held 4 hours,
   receipts 3 days, everything else a day.
+- **Every web push is sent with `Urgency: high`**, so Apple's and Google's push
+  services deliver it at once, even to an iPhone or Android phone in low-power
+  mode, instead of holding it for the device's next wake-up. (Phones get the
+  same through Expo's `priority: high`.) How it looks on an iPhone (banner or
+  not) is the person's own Settings → Notifications → Faith Tribe.
 - **Registering again is always accepted.** `POST /notifications/push/` is an
   upsert on `endpoint`, and a browser sends the same endpoint again every day,
   after signing back in, and under a second account on a shared phone (the row

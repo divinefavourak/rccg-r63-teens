@@ -561,3 +561,11 @@ class WebPushTtlTests(DaytimeMixin, TestCase):
     def test_a_receipt_waits_for_the_phone(self):
         self.assertGreaterEqual(
             self._ttl_for(NotificationType.TRANSACTIONAL), 24 * 60 * 60)
+
+    def test_every_push_is_sent_as_urgent(self):
+        from notifications import push
+
+        notification = services.send(self.user, NotificationType.SYSTEM, 'Hi', 'There')
+        with mock.patch('pywebpush.webpush') as webpush:
+            push.WebPushBackend().send(self.subscription, notification)
+        self.assertEqual(webpush.call_args.kwargs['headers'], {'Urgency': 'high'})

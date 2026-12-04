@@ -128,6 +128,10 @@ class WebPushBackend(BasePushBackend):
                 vapid_private_key=private_key,
                 vapid_claims={'sub': f'mailto:{admin_email}'},
                 ttl=web_push_ttl(notification),
+                # Deliver at once, even to a phone in low-power mode (Apple's
+                # and Google's push services both read it), rather than when
+                # the device next wakes. Without it every push is "normal".
+                headers={'Urgency': 'high'},
             )
         except WebPushException as exc:
             status = getattr(getattr(exc, 'response', None), 'status_code', None)
