@@ -12,6 +12,9 @@ class UserSerializer(serializers.ModelSerializer):
     role_display = serializers.CharField(source='get_role_display', read_only=True)
     province_display = serializers.CharField(source='get_province_display', read_only=True)
     age_group = serializers.SerializerMethodField()
+    # False for an account made with Google or a code, which never set one: it
+    # confirms a delete by typing DELETE instead (DeleteOwnAccountView).
+    has_password = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -20,7 +23,7 @@ class UserSerializer(serializers.ModelSerializer):
             'phone', 'gender', 'role', 'role_display', 'province', 'province_display',
             'zone', 'area', 'parish', 'is_active', 'date_joined', 'last_login',
             'profile_picture', 'bio', 'email_notifications', 'sms_notifications',
-            'age_group',
+            'age_group', 'has_password',
         ]
         read_only_fields = ['id', 'date_joined', 'last_login']
 
@@ -32,6 +35,9 @@ class UserSerializer(serializers.ModelSerializer):
             return obj.teen_profile.age_group
         except Exception:
             return ''
+
+    def get_has_password(self, obj):
+        return obj.has_usable_password()
 
 
 class UserCreateSerializer(serializers.ModelSerializer):

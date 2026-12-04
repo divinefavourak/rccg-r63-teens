@@ -204,12 +204,13 @@ const SECTIONS: LegalSection[] = [
   {
     id: 'how-long',
     title: 'How long we keep it',
-    summary: 'For as long as you have an account. Ask us to delete it and we will, apart from records we must keep.',
+    summary: 'For as long as you have an account. Delete it in Settings, or ask us to, and it goes, apart from records we must keep.',
     body: (
       <>
         <P>
-          We keep your account information while your account is open. If you ask us to delete your account, we
-          delete or anonymise your personal details.
+          We keep your account information while your account is open. You can delete your account yourself in
+          Settings, in the app or on the website, or ask us to. Either way your personal details are deleted
+          straight away. A ticket you have paid for stays booked under the name and email it was bought with.
         </P>
         <P>A few records are kept longer because we have to:</P>
         <List
@@ -226,7 +227,7 @@ const SECTIONS: LegalSection[] = [
     id: 'your-rights',
     title: 'Your choices and rights',
     summary:
-      'You can see your information, correct it, ask us to delete it, and turn reminders off. Email us and we will sort it out.',
+      'You can see your information, correct it, delete your account in Settings, and turn reminders off. Email us for anything else.',
     body: (
       <>
         <P>Under the Nigeria Data Protection Act you have the right to:</P>
@@ -234,7 +235,7 @@ const SECTIONS: LegalSection[] = [
           items={[
             'Ask what information we hold about you and get a copy.',
             'Correct anything that is wrong. Most of it you can change yourself in your settings.',
-            'Ask us to delete your account and your information.',
+            'Delete your account and your information. You can do it yourself in Settings, or ask us.',
             'Object to how we use your information, or ask us to stop.',
             'Withdraw a consent you gave earlier.',
           ]}

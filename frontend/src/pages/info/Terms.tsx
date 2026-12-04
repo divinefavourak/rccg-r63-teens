@@ -197,8 +197,8 @@ const SECTIONS: LegalSection[] = [
     body: (
       <>
         <P>
-          You can stop using Faith Tribe at any time. To have your account and information deleted, email{' '}
-          <A href={MAIL}>{SITE_CONTACT.email}</A>.
+          You can stop using Faith Tribe at any time. You can delete your account and information yourself in
+          Settings, in the app or on the website, or email <A href={MAIL}>{SITE_CONTACT.email}</A>.
         </P>
         <P>
           We may suspend or close an account that breaks these terms, or where we need to in order to keep people

@@ -146,6 +146,7 @@ export function TextField({
   | 'autoFocus'
   | 'maxLength'
   | 'textContentType'
+  | 'secureTextEntry'
 >) {
   const tokens = useTokens();
   const [focused, setFocused] = useState(false);

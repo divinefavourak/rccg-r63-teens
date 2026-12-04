@@ -26,6 +26,7 @@ urlpatterns = [
 
     # Current user
     path('me/', views.CurrentUserView.as_view(), name='current_user'),
+    path('me/delete/', views.DeleteOwnAccountView.as_view(), name='delete_own_account'),
     path('change-password/', views.ChangePasswordView.as_view(), name='change_password'),
     
     # Login history

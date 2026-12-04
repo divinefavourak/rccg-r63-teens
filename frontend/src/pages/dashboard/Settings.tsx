@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
     User as UserIcon, Mail, Phone, Lock, Eye, EyeOff, Save, Loader, Shield, LogOut,
-    Camera, MapPin, HeartPulse, Users, CalendarDays, AtSign,
+    Camera, MapPin, HeartPulse, Users, CalendarDays, AtSign, Trash2,
 } from 'lucide-react';
 import { useAuthContext } from '../../context/AuthContext';
 import api from '../../api/axios';
@@ -157,6 +158,18 @@ function errorMessage(err: unknown, fallback: string): string {
 // ─── Settings Page ────────────────────────────────────────────────────────────
 const Settings = () => {
     const { user, logout, updateProfile, refreshUser } = useAuthContext();
+    const navigate = useNavigate();
+    const location = useLocation();
+
+    // The FAQ links straight to the delete section; the router does not scroll to a hash.
+    useEffect(() => {
+        if (location.hash !== '#delete-account') return;
+        const timer = window.setTimeout(
+            () => document.getElementById('delete-account')?.scrollIntoView({ block: 'start' }),
+            100,
+        );
+        return () => window.clearTimeout(timer);
+    }, [location.hash]);
 
     const [profileData, setProfileData] = useState({
         username: user?.username || '',
@@ -184,6 +197,23 @@ const Settings = () => {
         confirm_password: '',
     });
     const [passwordLoading, setPasswordLoading] = useState(false);
+
+    // Deleting the account. An account made with Google or a code has no
+    // password, so it types DELETE instead. A session saved before
+    // has_password existed does not say which, so the server is asked first.
+    const passwordKnown = typeof user?.has_password === 'boolean';
+    const deleteWithPassword = user?.has_password === true;
+    const [passwordCheckFailed, setPasswordCheckFailed] = useState(false);
+    useEffect(() => {
+        if (passwordKnown) return;
+        refreshUser().catch(() => setPasswordCheckFailed(true));
+    }, [passwordKnown, refreshUser]);
+    const [deleteValue, setDeleteValue] = useState('');
+    const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
+    const deleteReady = passwordKnown && (deleteWithPassword
+        ? deleteValue.length > 0
+        : deleteValue.trim().toUpperCase() === 'DELETE');
 
     const [notifications, setNotifications] = useState({
         devotional_reminders: true,
@@ -363,6 +393,25 @@ const Settings = () => {
             toast.error(errorMessage(err, 'Failed to change password'));
         } finally {
             setPasswordLoading(false);
+        }
+    };
+
+    const deleteAccount = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!deleteReady) return;
+        setDeleting(true);
+        setDeleteError(null);
+        try {
+            await api.post(
+                '/auth/me/delete/',
+                deleteWithPassword ? { password: deleteValue } : { confirm: 'DELETE' },
+            );
+            toast.success('Your account has been deleted.');
+            navigate('/', { replace: true });
+            logout();
+        } catch (err) {
+            setDeleting(false);
+            setDeleteError(errorMessage(err, 'Could not delete the account. Try again.'));
         }
     };
 
@@ -684,6 +733,66 @@ const Settings = () => {
                     </button>
                 </div>
             </Section>
+
+            {/* Delete account. The FAQ and app stores link here (#delete-account). */}
+            <div id="delete-account" className="scroll-mt-24">
+                <Section title="Delete account" description="This happens straight away and cannot be undone">
+                    <form onSubmit={deleteAccount} className="space-y-4">
+                        <div className="text-sm text-gray-600 dark:text-gray-300 space-y-2">
+                            <p>
+                                Your profile, photo, sign-in, streak, progress and saved items are deleted, and places
+                                you hold for free events are cancelled.
+                            </p>
+                            <p>
+                                A ticket you have paid for still works at the door. It stays booked under the name and
+                                email you bought it with.
+                            </p>
+                        </div>
+                        {!passwordKnown ? (
+                            <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+                                {passwordCheckFailed
+                                    ? 'We could not check your account. Reload the page and try again.'
+                                    : 'Checking your account…'}
+                            </p>
+                        ) : deleteWithPassword ? (
+                            <Field
+                                label="Your password"
+                                icon={Lock}
+                                type="password"
+                                name="delete_password"
+                                value={deleteValue}
+                                onChange={(e) => { setDeleteValue(e.target.value); setDeleteError(null); }}
+                                placeholder="To be sure it is you"
+                                required
+                            />
+                        ) : (
+                            <Field
+                                label="Type DELETE to confirm"
+                                icon={Trash2}
+                                name="delete_confirm"
+                                value={deleteValue}
+                                onChange={(e) => { setDeleteValue(e.target.value); setDeleteError(null); }}
+                                placeholder="DELETE"
+                                hint="You signed up without a password, so this confirms it instead."
+                                required
+                            />
+                        )}
+                        {deleteError && (
+                            <p role="alert" className="text-sm text-red-600 dark:text-red-400">{deleteError}</p>
+                        )}
+                        <div className="pt-2 flex justify-end">
+                            <button
+                                type="submit"
+                                disabled={!deleteReady || deleting}
+                                className="flex items-center gap-2 px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl transition-all disabled:opacity-50"
+                            >
+                                {deleting ? <Loader size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                                Delete my account
+                            </button>
+                        </div>
+                    </form>
+                </Section>
+            </div>
         </div>
     );
 };

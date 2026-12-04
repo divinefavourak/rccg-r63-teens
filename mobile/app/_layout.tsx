@@ -212,6 +212,7 @@ function AppShell({ fontsSettled }: { fontsSettled: boolean }) {
             <Stack.Screen name="settings/account" />
             <Stack.Screen name="settings/notifications" />
             <Stack.Screen name="settings/feedback" />
+            <Stack.Screen name="settings/delete-account" />
             {/* Teacher tools: its own stack and nav, in `console/_layout.tsx`. */}
             <Stack.Screen name="console" />
             <Stack.Screen name="dev/kit" />

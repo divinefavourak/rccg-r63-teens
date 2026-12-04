@@ -751,6 +751,85 @@ class LogoutView(APIView):
         return resp
 
 
+class DeleteOwnAccountView(APIView):
+    """
+    `POST /auth/me/delete/` — delete your own account, for good and at once.
+
+    App stores require that anyone who can sign up can also delete their
+    account themselves. Confirmed with the account's password; an account
+    that never set one (made with Google, or with a code) types DELETE.
+
+    Free places for an event that has not started are cancelled. A place at a
+    paid event is left as it is, whatever its payment state (paid, pending, or
+    failed and perhaps being retried in a new checkout): it stays booked under
+    the name and email on the registration, so a ticket still works at the door
+    and a payment that settles later still has its place. A superuser cannot delete itself here, so the
+    last one cannot lock everybody out by accident.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from django.db import transaction
+        from events.models import EventRegistration
+
+        user = request.user
+        if user.has_usable_password():
+            if not user.check_password(request.data.get('password') or ''):
+                return Response(
+                    {'detail': 'That password is not right.'},
+                    status=status.HTTP_400_BAD_REQUEST)
+        elif str(request.data.get('confirm') or '').strip().upper() != 'DELETE':
+            return Response(
+                {'detail': 'Type DELETE to confirm.'},
+                status=status.HTTP_400_BAD_REQUEST)
+        if user.is_superuser:
+            return Response(
+                {'detail': 'A superuser account cannot delete itself. '
+                           'Ask another superuser to do it from the Console.'},
+                status=status.HTTP_403_FORBIDDEN)
+
+        from django.utils import timezone as tz
+
+        Status = EventRegistration.Status
+        Payment = EventRegistration.PaymentStatus
+        with transaction.atomic():
+            # Only free places (no payment can ever settle on them) at events
+            # still to come (as `Event.is_upcoming`): a place at one that has
+            # started or ended is history and keeps its status. Locked, so a
+            # change landing meanwhile is seen before the place is cancelled.
+            holding = (
+                EventRegistration.objects
+                .filter(user=user, status__in=(Status.PENDING, Status.CONFIRMED),
+                        payment_status=Payment.NOT_REQUIRED,
+                        event__start_datetime__gt=tz.now())
+                .select_related('event')
+                .select_for_update(of=('self',))
+            )
+            for registration in holding:
+                registration.cancel(reason='Account deleted by its owner')
+            # Who and when, but none of their details: the point is that they
+            # are gone. The log row outlives the account (its user is SET_NULL).
+            AuditLog.objects.create(
+                user=None,
+                action=AuditLog.ActionType.DELETE,
+                entity_type='User',
+                entity_id=str(user.id),
+                new_values={'deleted_by': 'self'},
+                ip_address=_client_ip(request),
+                user_agent=request.META.get('HTTP_USER_AGENT', ''),
+            )
+            user.delete()
+
+        resp = Response(status=status.HTTP_204_NO_CONTENT)
+        clear_auth_cookies(resp)
+        return resp
+
+
+def _client_ip(request):
+    forwarded = request.META.get('HTTP_X_FORWARDED_FOR')
+    return forwarded.split(',')[0].strip() if forwarded else request.META.get('REMOTE_ADDR')
+
+
 class AuditLogView(generics.ListAPIView):
     """View audit logs"""
     serializer_class = AuditLogSerializer

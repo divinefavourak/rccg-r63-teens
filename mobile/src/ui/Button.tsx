@@ -4,14 +4,15 @@ import { Text } from 'react-native';
 import { Press, Spinner } from './Press';
 import { useTokens } from '../theme/ThemeProvider';
 
-type ButtonVariant = 'primary' | 'secondary' | 'tertiary';
+type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'danger';
 
 /**
  * The pill button (Figma "Button").
  *
  * Primary is the one main action on a screen, secondary supports it, tertiary
  * is a low-emphasis text action. None of them is green: ink carries the
- * action so the colour-block cards stay the loudest thing on screen.
+ * action so the colour-block cards stay the loudest thing on screen. Danger is
+ * red, kept for the one action that cannot be undone (deleting the account).
  *
  * Pressing changes the fill rather than the opacity. A dimmed pill this large
  * lets the surface show through and reads as disabled.
@@ -37,13 +38,19 @@ export function Button({
   const tokens = useTokens();
   const [pressed, setPressed] = useState(false);
 
-  const surface = disabled
-    ? variant === 'primary'
+  const filled = variant === 'primary' || variant === 'danger';
+  // While loading, a button keeps its own colours even if it is also disabled,
+  // so the spinner (drawn for that surface) stays visible.
+  const dim = disabled && !loading;
+  const surface = dim
+    ? filled
       ? 'bg-line'
       : variant === 'secondary'
         ? 'border-[1.5px] border-line-strong'
         : ''
-    : variant === 'primary'
+    : variant === 'danger'
+      ? `bg-feedback-error ${pressed ? 'opacity-80' : ''}`
+      : variant === 'primary'
       ? pressed
         ? 'bg-ink-2'
         : 'bg-ink'
@@ -53,11 +60,13 @@ export function Button({
           ? 'bg-surf-sunken'
           : '';
 
-  const labelColor = disabled
+  const labelColor = dim
     ? 'text-ink-3 opacity-70'
-    : variant === 'primary'
-      ? 'text-on-ink'
-      : 'text-ink';
+    : variant === 'danger'
+      ? 'text-white'
+      : variant === 'primary'
+        ? 'text-on-ink'
+        : 'text-ink';
 
   return (
     <Press
@@ -72,7 +81,7 @@ export function Button({
       {loading ? (
         // The spinner replaces the label at the button's own width, so the
         // layout around it never shifts.
-        <Spinner size={20} color={variant === 'primary' ? tokens.onInk : tokens.ink} />
+        <Spinner size={20} color={variant === 'danger' ? '#FFFFFF' : variant === 'primary' ? tokens.onInk : tokens.ink} />
       ) : (
         <>
           {icon}
