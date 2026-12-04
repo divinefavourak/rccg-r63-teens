@@ -171,6 +171,15 @@ class LicensedReadingApiTests(APITestCase):
         self.assertIn('Biblica', response.data['share_text'])
         self.assertIn('Biblica', response.data['copy_text'])
 
+    @mock.patch('bible.youversion.chapter',
+                return_value=[(16, 16, 'Sixteen.'), (17, 19, 'Seventeen to nineteen.')])
+    def test_sharing_a_verse_in_a_joined_block_cites_the_whole_block(self, _):
+        response = self.client.get(
+            '/api/v1/bible/share/',
+            {'book': 'John', 'chapter': 3, 'start_verse': 18, 'translation': 'NIV'})
+        self.assertEqual(status.HTTP_200_OK, response.status_code)
+        self.assertIn('John 3:17-19', response.data['share_text'])
+
     def test_licensed_translations_are_offered_with_a_key(self):
         response = self.client.get('/api/v1/bible/translations/')
         codes = {row['code'] for row in response.data['results']}

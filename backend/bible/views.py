@@ -340,7 +340,12 @@ class ScriptureSearchView(APIView):
                         parsed['start_verse'], parsed['end_verse'])
                     body['translation'] = BibleTranslationSerializer(remote).data
                 except youversion.Unavailable:
-                    pass  # The address still opens; its text is the base's.
+                    # The answer stays the base's (and `translation` says so). The
+                    # search screen only takes the address from it; the reader then
+                    # asks for the licensed chapter itself and, if YouVersion is
+                    # still out, says so with Try again, rather than this
+                    # silently switching the reader to another translation.
+                    pass
             body['verses'] = PassageVerseSerializer(verses, many=True).data
         else:
             body['results'] = ScriptureSearchGroupSerializer(payload, many=True).data
