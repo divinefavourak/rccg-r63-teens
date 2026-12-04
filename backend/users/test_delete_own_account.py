@@ -1,4 +1,7 @@
 """Deleting your own account (`POST /auth/me/delete/`): confirmation, places, what is kept."""
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from events.models import EventRegistration
@@ -67,6 +70,18 @@ class DeleteOwnAccountTests(APITestCase):
         self.client.post(URL, {'password': 'right-pass-1'}, format='json')
         registration.refresh_from_db()
         self.assertEqual(registration.status, Status.CANCELLED)
+        self.assertIsNone(registration.user)
+
+    def test_a_place_at_an_event_that_has_ended_keeps_its_status(self):
+        past = make_event(
+            start_datetime=timezone.now() - timedelta(days=3),
+            end_datetime=timezone.now() - timedelta(days=2),
+        )
+        registration = make_registration(
+            past, email=self.user.email, user=self.user, status=Status.CONFIRMED)
+        self.client.post(URL, {'password': 'right-pass-1'}, format='json')
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, Status.CONFIRMED)
         self.assertIsNone(registration.user)
 
     def test_a_paid_place_stays_booked_under_its_name_and_email(self):

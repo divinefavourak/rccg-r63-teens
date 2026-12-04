@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,16 +30,29 @@ export default function DeleteAccountScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const tokens = useTokens();
-  const { user, deleteAccount } = useAuth();
+  const { user, deleteAccount, refreshUser } = useAuth();
 
-  // An older account card (remembered before this field existed) has no
-  // `has_password`; nearly every account that old was made with a password.
-  const usesPassword = user?.has_password !== false;
+  // An account card remembered before `has_password` existed does not say
+  // which confirmation the server wants, so ask it before offering either.
+  const known = typeof user?.has_password === 'boolean';
+  const usesPassword = user?.has_password === true;
+  const [checkFailed, setCheckFailed] = useState(false);
+  const check = useCallback(() => {
+    setCheckFailed(false);
+    refreshUser().catch(() => setCheckFailed(true));
+  }, [refreshUser]);
+  useEffect(() => {
+    if (!known) check();
+    // Once, on opening; "Try again" calls it after that.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ready = usesPassword ? value.length > 0 : value.trim().toUpperCase() === 'DELETE';
+  const ready =
+    known && (usesPassword ? value.length > 0 : value.trim().toUpperCase() === 'DELETE');
   const back = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
 
   const remove = useCallback(async () => {
@@ -99,7 +112,16 @@ export default function DeleteAccountScreen() {
             </View>
           </View>
 
-          {usesPassword ? (
+          {!known ? (
+            <View accessibilityLiveRegion="polite" className="w-full gap-3">
+              <Text className="font-ui text-[14px] leading-5 text-ink-2">
+                {checkFailed
+                  ? 'We could not check your account. Check your connection and try again.'
+                  : 'Checking your account…'}
+              </Text>
+              {checkFailed && <Button label="Try again" variant="secondary" onPress={check} />}
+            </View>
+          ) : usesPassword ? (
             <TextField
               label="Your password"
               value={value}

@@ -199,15 +199,21 @@ const Settings = () => {
     const [passwordLoading, setPasswordLoading] = useState(false);
 
     // Deleting the account. An account made with Google or a code has no
-    // password, so it types DELETE instead (an older saved card has no
-    // has_password: treat that as a password account, as nearly all were).
-    const deleteWithPassword = user?.has_password !== false;
+    // password, so it types DELETE instead. A session saved before
+    // has_password existed does not say which, so the server is asked first.
+    const passwordKnown = typeof user?.has_password === 'boolean';
+    const deleteWithPassword = user?.has_password === true;
+    const [passwordCheckFailed, setPasswordCheckFailed] = useState(false);
+    useEffect(() => {
+        if (passwordKnown) return;
+        refreshUser().catch(() => setPasswordCheckFailed(true));
+    }, [passwordKnown, refreshUser]);
     const [deleteValue, setDeleteValue] = useState('');
     const [deleting, setDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState<string | null>(null);
-    const deleteReady = deleteWithPassword
+    const deleteReady = passwordKnown && (deleteWithPassword
         ? deleteValue.length > 0
-        : deleteValue.trim().toUpperCase() === 'DELETE';
+        : deleteValue.trim().toUpperCase() === 'DELETE');
 
     const [notifications, setNotifications] = useState({
         devotional_reminders: true,
@@ -742,7 +748,13 @@ const Settings = () => {
                                 email you bought it with.
                             </p>
                         </div>
-                        {deleteWithPassword ? (
+                        {!passwordKnown ? (
+                            <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+                                {passwordCheckFailed
+                                    ? 'We could not check your account. Reload the page and try again.'
+                                    : 'Checking your account…'}
+                            </p>
+                        ) : deleteWithPassword ? (
                             <Field
                                 label="Your password"
                                 icon={Lock}

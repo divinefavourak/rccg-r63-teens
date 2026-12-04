@@ -39,7 +39,10 @@ export function Button({
   const [pressed, setPressed] = useState(false);
 
   const filled = variant === 'primary' || variant === 'danger';
-  const surface = disabled
+  // While loading, a button keeps its own colours even if it is also disabled,
+  // so the spinner (drawn for that surface) stays visible.
+  const dim = disabled && !loading;
+  const surface = dim
     ? filled
       ? 'bg-line'
       : variant === 'secondary'
@@ -57,7 +60,7 @@ export function Button({
           ? 'bg-surf-sunken'
           : '';
 
-  const labelColor = disabled
+  const labelColor = dim
     ? 'text-ink-3 opacity-70'
     : variant === 'danger'
       ? 'text-white'

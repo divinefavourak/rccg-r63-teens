@@ -759,8 +759,8 @@ class DeleteOwnAccountView(APIView):
     account themselves. Confirmed with the account's password; an account
     that never set one (made with Google, or with a code) types DELETE.
 
-    Places for an event still to come are cancelled, except one that has been
-    paid for or whose payment is on its way: that stays booked under the name
+    Places for an event that has not started are cancelled, except one that has
+    been paid for or whose payment is on its way: that stays booked under the name
     and email on the registration, so the ticket still works at the door and
     the payment keeps its record. A superuser cannot delete itself here, so the
     last one cannot lock everybody out by accident.
@@ -787,14 +787,21 @@ class DeleteOwnAccountView(APIView):
                            'Ask another superuser to do it from the Console.'},
                 status=status.HTTP_403_FORBIDDEN)
 
+        from django.utils import timezone as tz
+
         Status = EventRegistration.Status
         Payment = EventRegistration.PaymentStatus
         with transaction.atomic():
+            # Only events still to come (as `Event.is_upcoming`): a place at one
+            # that has started or ended is history and keeps its status. Locked,
+            # so a payment landing meanwhile is seen before the place is cancelled.
             holding = (
                 EventRegistration.objects
-                .filter(user=user, status__in=(Status.PENDING, Status.CONFIRMED))
+                .filter(user=user, status__in=(Status.PENDING, Status.CONFIRMED),
+                        event__start_datetime__gt=tz.now())
                 .exclude(payment_status__in=(Payment.PAID, Payment.PENDING))
                 .select_related('event')
+                .select_for_update(of=('self',))
             )
             for registration in holding:
                 registration.cancel(reason='Account deleted by its owner')
