@@ -97,7 +97,7 @@ async function readToken(): Promise<string | null> {
     // never lets an app raise an existing channel's importance, so it is a new
     // channel rather than `default` turned up. `default` stays for the pushes
     // sent to it before this phone tells the server about `alerts`.
-    const [alerts] = await Promise.allSettled([
+    const [alerts, fallback] = await Promise.allSettled([
       Notifications.setNotificationChannelAsync(ALERTS_CHANNEL, {
         name: 'Notifications',
         description: 'Reminders, event updates, tickets and news from Faith Tribe',
@@ -117,7 +117,12 @@ async function readToken(): Promise<string | null> {
         importance: Notifications.AndroidImportance.DEFAULT,
       }),
     ]);
-    channel = alerts.status === 'fulfilled' && alerts.value ? ALERTS_CHANNEL : '';
+    const made = (result: PromiseSettledResult<unknown>) =>
+      result.status === 'fulfilled' && result.value != null;
+    channel = made(alerts) ? ALERTS_CHANNEL : '';
+    // With no channel at all, nothing sent here would show. Do not register;
+    // the next launch tries again.
+    if (!channel && !made(fallback)) return null;
   }
 
   const projectId =
