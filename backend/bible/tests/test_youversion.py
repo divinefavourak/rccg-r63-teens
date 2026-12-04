@@ -109,7 +109,7 @@ class LicensedReadingApiTests(APITestCase):
 
     def test_the_licensed_translations_are_added_by_migration(self):
         self.assertEqual(
-            {'NIV': '111', 'AMP': '1588', 'NASB': '2692', 'TPT': '1849'},
+            {'NIV': '111', 'NIrV': '110', 'AMP': '1588', 'NASB': '2692', 'TPT': '1849'},
             dict(BibleTranslation.objects.filter(source_type='remote')
                  .values_list('code', 'remote_id')),
         )
