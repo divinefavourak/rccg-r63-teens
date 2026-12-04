@@ -72,13 +72,9 @@ def share_payload(translation, book_osis, chapter, start_verse=None, end_verse=N
     whose words we do not have, and returning an empty share card would be worse
     than an honest error.
     """
-    verses = list(services.resolve_reference(
-        translation=translation,
-        book_osis=book_osis,
-        chapter_number=chapter,
-        start_verse_number=start_verse,
-        end_verse_number=end_verse,
-    ))
+    # Licensed translations too (YouVersion); `youversion.Unavailable` is the
+    # caller's to answer.
+    verses = services.passage(translation, book_osis, chapter, start_verse, end_verse)
     if not verses:
         raise LookupError('That passage has no text in this translation.')
 
@@ -87,7 +83,10 @@ def share_payload(translation, book_osis, chapter, start_verse=None, end_verse=N
     book_name = verses[0].chapter.book.name
     # Render from the verses actually returned, not from the requested range: a
     # request for 16-20 in a chapter that ends at 18 must be attributed as 16-18.
-    first, last = verses[0].number, verses[-1].number
+    # A licensed translation may join verses into one block (17-19), so the
+    # last verse is the block's end, not its first number.
+    first = verses[0].number
+    last = max(verses[-1].number, getattr(verses[-1], 'last', 0) or 0)
     reference = references.format_reference(
         book_name, chapter, first if start_verse else None, last if start_verse else None,
     )
@@ -121,5 +120,10 @@ def share_payload(translation, book_osis, chapter, start_verse=None, end_verse=N
         # `copy_text` is the Copy action (§3), which is the same content without
         # the growth-loop link — a teen pasting a verse into an essay does not
         # want our URL in it.
-        'copy_text': f'"{text}" — {reference} ({translation.code})',
+        # A licensed text's copyright line goes with a copy too.
+        'copy_text': (
+            f'"{text}" — {reference} ({translation.code})'
+            + (f'\n\n{translation.copyright_notice}'
+               if translation.attribution_required and translation.copyright_notice else '')
+        ),
     }

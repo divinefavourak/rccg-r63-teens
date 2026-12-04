@@ -49,9 +49,16 @@ interface Quoted {
 }
 
 /** `"For God so loved…" — John 3:16 (WEB)`: the Copy action. */
-export function copyWords({ text, reference, code }: Quoted): string {
+export function copyWords(
+  { text, reference, code }: Quoted,
+  licence?: { attribution_required?: boolean; copyright_notice?: string | null } | null,
+): string {
   const quote = `"${plainVerse(text).trim()}" — ${reference}`;
-  return code ? `${quote} (${code})` : quote;
+  const words = code ? `${quote} (${code})` : quote;
+  // A licensed translation's copyright line goes with a copy as with a share.
+  return licence?.attribution_required && licence.copyright_notice
+    ? `${words}\n\n${licence.copyright_notice}`
+    : words;
 }
 
 /**
@@ -73,6 +80,7 @@ export function shareWords(
   licence?: { attribution_required?: boolean; copyright_notice?: string | null } | null,
 ): string {
   const link = `${SITE}/bible/${quoted.book}/${quoted.chapter}?verse=${quoted.verse}`;
+  // The licence goes after the link, so copyWords is called without it here.
   let words = `${copyWords(quoted)}, via Faith Tribe\n${link}`;
   if (licence?.attribution_required && licence.copyright_notice) {
     words += `\n\n${licence.copyright_notice}`;

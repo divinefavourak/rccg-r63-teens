@@ -9,6 +9,9 @@ Streak calculation is **not** implemented here. `record_chapter_read` captures
 every field a future streak engine needs (`read_on`, a tz-safe local day) and
 stops there — Phase 2 owns streaks (`docs/07-feature-specifications.md` §8).
 """
+from dataclasses import dataclass
+from types import SimpleNamespace
+
 from django.db import transaction
 
 from common.dates import app_today
@@ -24,20 +27,127 @@ from .models import (
 # ---------------------------------------------------------------------------
 
 def default_translation():
-    """The translation the reader opens by default (WEB, per docs §11)."""
+    """
+    The translation the reader opens by default (WEB, per docs §11).
+
+    Always a self-hosted one: a licensed translation borrows its books and
+    verse rows from the default (`text_base`), so it cannot be the default.
+    """
+    local = BibleTranslation.objects.filter(
+        is_active=True, source_type=BibleTranslation.SourceType.LOCAL)
     return (
-        BibleTranslation.objects.filter(is_default=True, is_active=True).first()
-        or BibleTranslation.objects.filter(is_active=True).order_by('sort_order', 'code').first()
+        local.filter(is_default=True).first()
+        or local.order_by('sort_order', 'code').first()
     )
 
 
 def resolve_translation(code=None):
-    """A translation by code, falling back to the default. None if none exist."""
+    """
+    A translation by code, falling back to the default. None if none exist.
+
+    A licensed (remote) translation counts only while this server has the key
+    to read it; without one it falls back like an unknown code.
+    """
     if code:
         found = BibleTranslation.objects.filter(code__iexact=code, is_active=True).first()
-        if found:
+        if found and (not is_remote(found) or _remote_ready()):
             return found
     return default_translation()
+
+
+def _remote_ready():
+    from . import youversion
+    return youversion.configured()
+
+
+def is_remote(translation):
+    return translation is not None and translation.source_type == BibleTranslation.SourceType.REMOTE
+
+
+def text_base(translation):
+    """
+    The self-hosted translation a licensed one borrows its books and verse rows from.
+
+    A remote translation (NIV through YouVersion) has no rows of its own. Its
+    references are parsed against, and its verses carry the ids of, the default
+    self-hosted text, so a highlight, bookmark or note made while reading the
+    NIV lands on the same verse in every translation.
+    """
+    if not is_remote(translation):
+        return translation
+    return default_translation()
+
+
+@dataclass
+class RemoteVerse:
+    """
+    A verse of a licensed translation, shaped like `BibleVerse` where it is read.
+
+    `id` and `chapter_id` are the base translation's (see `text_base`). A verse
+    the base has no row for gets a made-up id and `can_mark=False`, so the
+    reader does not offer to save or highlight it (the personal layer needs a
+    real row). `last` is the final verse of a joined block (v="25-27").
+    """
+    id: object
+    chapter_id: object
+    chapter: object
+    number: int
+    text: str
+    reference: str
+    last: int = 0
+    can_mark: bool = True
+
+
+def passage(translation, book_osis, chapter_number,
+            start_verse_number=None, end_verse_number=None):
+    """
+    The verses of a passage, as a list, from wherever the translation lives.
+
+    Self-hosted: `resolve_reference`. Licensed: YouVersion, through
+    `bible/youversion.py`, which raises `youversion.Unavailable` when it cannot
+    be read right now. Empty means not in this translation, not an error.
+    """
+    if not is_remote(translation):
+        return list(resolve_reference(
+            translation, book_osis, chapter_number, start_verse_number, end_verse_number))
+
+    from . import canon, references, youversion
+
+    texts = youversion.chapter(translation.remote_id, book_osis, chapter_number)
+    if start_verse_number:
+        end = end_verse_number or start_verse_number
+        # A joined block (25-27) answers a request for any verse inside it.
+        texts = [(n, last, t) for n, last, t in texts if n <= end and last >= start_verse_number]
+    if not texts:
+        return []
+
+    base = text_base(translation)
+    rows = {v.number: v for v in resolve_reference(base, book_osis, chapter_number)} if base else {}
+    any_row = next(iter(rows.values()), None)
+    if any_row is not None:
+        chapter = any_row.chapter
+        book_name = chapter.book.name
+    else:
+        meta = canon.book_meta(book_osis)
+        book_name = meta['name'] if meta else book_osis
+        chapter = SimpleNamespace(
+            id=None, number=chapter_number, book=SimpleNamespace(name=book_name))
+
+    verses = []
+    for number, last, text in texts:
+        row = rows.get(number)
+        verses.append(RemoteVerse(
+            id=row.id if row else f'{translation.code}:{book_osis}.{chapter_number}.{number}',
+            chapter_id=chapter.id,
+            chapter=chapter,
+            number=number,
+            text=text,
+            reference=references.format_reference(
+                book_name, chapter_number, number, last if last != number else None),
+            last=last,
+            can_mark=row is not None,
+        ))
+    return verses
 
 
 def resolve_reference(translation, book_osis, chapter_number,

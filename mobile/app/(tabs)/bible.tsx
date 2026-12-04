@@ -86,6 +86,9 @@ export default function BibleScreen() {
   const verses = passage.data?.verses ?? [];
   const bookName = passage.data?.book_name ?? book;
   const translationCode = passage.data?.translation?.code ?? translation ?? '';
+  // The translation asked for, from the list: what a failed chapter was in.
+  const chosen = (translations.data ?? []).find((t) => t.code === (translation ?? translationCode));
+  const readOnline = chosen?.source_type === 'remote';
 
   const open = useCallback(
     (nextBook: string, nextChapter: number, verse?: number, endVerse?: number) => {
@@ -185,7 +188,7 @@ export default function BibleScreen() {
   // ── Reading history ─────────────────────────────────────────────────────
   const record = useRecordChapterRead();
   const recorded = useRef(new Set<string>());
-  const chapterId = verses[0]?.chapter;
+  const chapterId = verses[0]?.chapter ?? undefined;
 
   const recordRead = record.mutate;
   useFocusEffect(
@@ -316,10 +319,13 @@ export default function BibleScreen() {
   const onCopy = useCallback(async () => {
     if (!selected) return;
     await Clipboard.setStringAsync(
-      copyWords({ text: selected.text, reference: selected.reference, code: translationCode }),
+      copyWords(
+        { text: selected.text, reference: selected.reference, code: translationCode },
+        licence,
+      ),
     );
     setCopied(true);
-  }, [selected, translationCode]);
+  }, [selected, translationCode, licence]);
 
   const onSave = useCallback(() => {
     if (!selected) return;
@@ -348,7 +354,7 @@ export default function BibleScreen() {
       setMarkFailed(false);
       setHighlight.mutate({
         verseId: selected.id,
-        chapterId: selected.chapter,
+        chapterId: selected.chapter ?? undefined,
         color: marked.get(selected.id) === color ? null : color,
       });
     },
@@ -359,7 +365,7 @@ export default function BibleScreen() {
     if (!selected) return;
     setSelected(null);
     setMarkFailed(false);
-    setHighlight.mutate({ verseId: selected.id, chapterId: selected.chapter, color: null });
+    setHighlight.mutate({ verseId: selected.id, chapterId: selected.chapter ?? undefined, color: null });
   }, [selected, setHighlight]);
 
   // ── Rows ────────────────────────────────────────────────────────────────
@@ -431,17 +437,25 @@ export default function BibleScreen() {
   );
 
   const footer = (
-    <View className="flex-row gap-3">
-      {previous ? (
-        <ChapterPill place={previous} direction="previous" tok={tok} onPress={open} />
-      ) : (
-        <View className="flex-1" />
+    <View className="gap-4">
+      {/* A licensed translation's copyright line is a condition of showing it. */}
+      {licence?.attribution_required && !!licence.copyright_notice && (
+        <Text className="font-ui text-[12px] leading-4" style={{ color: tok.text3 }}>
+          {licence.copyright_notice}
+        </Text>
       )}
-      {next ? (
-        <ChapterPill place={next} direction="next" tok={tok} onPress={open} />
-      ) : (
-        <View className="flex-1" />
-      )}
+      <View className="flex-row gap-3">
+        {previous ? (
+          <ChapterPill place={previous} direction="previous" tok={tok} onPress={open} />
+        ) : (
+          <View className="flex-1" />
+        )}
+        {next ? (
+          <ChapterPill place={next} direction="next" tok={tok} onPress={open} />
+        ) : (
+          <View className="flex-1" />
+        )}
+      </View>
     </View>
   );
 
@@ -539,7 +553,11 @@ export default function BibleScreen() {
         <View className="flex-1 justify-center">
           <EmptyState
             drawing="sitting"
-            message="We couldn’t load this chapter. Check your connection, then try again."
+            message={
+              readOnline
+                ? `${chosen?.code} is read online, so it needs a connection. Try again, or switch to a translation kept on this phone.`
+                : 'We couldn’t load this chapter. Check your connection, then try again.'
+            }
             actionLabel="Try again"
             onAction={() => passage.refetch()}
           />
@@ -594,13 +612,15 @@ export default function BibleScreen() {
             </Text>
             <View className="flex-row gap-3">
               <ActionTile colour="violet" icon="shareUp" label="Share" onPress={onShare} />
-              <ActionTile
-                colour="amber"
-                icon="bookmark"
-                filled={savedAs.has(selected.id)}
-                label={savedAs.has(selected.id) ? 'Saved' : 'Save'}
-                onPress={onSave}
-              />
+              {selected.can_mark !== false && (
+                <ActionTile
+                  colour="amber"
+                  icon="bookmark"
+                  filled={savedAs.has(selected.id)}
+                  label={savedAs.has(selected.id) ? 'Saved' : 'Save'}
+                  onPress={onSave}
+                />
+              )}
               <ActionTile
                 colour="sky"
                 icon={copied ? 'check' : 'copy'}
@@ -616,11 +636,20 @@ export default function BibleScreen() {
                 That did not save. Check your connection and tap again.
               </Text>
             )}
-            <HighlightPicker
-              current={marked.get(selected.id)}
-              onPick={onHighlight}
-              onClear={onClearHighlight}
-            />
+            {selected.can_mark === false ? (
+              // A licensed verse with no match in the self-hosted text: there is
+              // no verse to attach a bookmark or highlight to.
+              <Text className="font-ui text-[14px] leading-5 text-ink-2">
+                This verse can be shared and copied, but not saved or highlighted in{' '}
+                {translationCode}.
+              </Text>
+            ) : (
+              <HighlightPicker
+                current={marked.get(selected.id)}
+                onPick={onHighlight}
+                onClear={onClearHighlight}
+              />
+            )}
           </View>
         )}
       </Sheet>
@@ -633,7 +662,7 @@ export default function BibleScreen() {
             <OptionRow
               key={t.id}
               title={t.code}
-              detail={t.name}
+              detail={t.source_type === 'remote' ? `${t.name} · needs a connection` : t.name}
               selected={t.code === translationCode}
               onPress={() => {
                 setTranslation(t.code);

@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 from identity.authorization import HasPermissionOrReadOnly, has_any_permission
 from identity.permissions_registry import Perm
 
-from . import packs, references, search, services, sharing
+from . import packs, references, search, services, sharing, youversion
 from .models import (
     BibleBook, BibleChapter, BibleTranslation, BibleVerse, Bookmark,
     Highlight, Note, ReadingHistory, ReadingProgress,
@@ -26,7 +26,7 @@ from .models import (
 from .permissions import IsOwner
 from .serializers import (
     BibleBookSerializer, BibleChapterDetailSerializer, BibleChapterSerializer,
-    BibleTranslationSerializer, BibleVerseSerializer, BookmarkSerializer,
+    BibleTranslationSerializer, BibleVerseSerializer, BookmarkSerializer, PassageVerseSerializer,
     ContinueReadingSerializer, HighlightSerializer, NoteSerializer,
     ReadingHistorySerializer, ReadingProgressSerializer, RecordReadSerializer,
     ScriptureSearchGroupSerializer, VerseShareSerializer,
@@ -52,6 +52,10 @@ class BibleTranslationViewSet(viewsets.ModelViewSet):
         # then be unable to read it back.
         if not has_any_permission(self.request.user, Perm.BIBLE_MANAGE):
             queryset = queryset.filter(is_active=True)
+            # A licensed translation this server has no key to read would only
+            # ever fail to open, so readers do not see it offered.
+            if not youversion.configured():
+                queryset = queryset.exclude(source_type=BibleTranslation.SourceType.REMOTE)
         return queryset
 
     @action(detail=False, methods=['get'], permission_classes=[AllowAny])
@@ -153,9 +157,12 @@ class ScriptureLookupView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # A licensed translation has no books of its own: addresses are read
+        # against the self-hosted text it borrows from (services.text_base).
+        base = services.text_base(translation)
         query = (request.query_params.get('q') or '').strip()
         if query:
-            parsed = references.parse_reference(query, translation)
+            parsed = references.parse_reference(query, base)
             if parsed is None:
                 # Not a reference. A 404 would imply the passage is missing; this
                 # is a shape problem, and the caller (search) needs to tell the two
@@ -189,16 +196,14 @@ class ScriptureLookupView(APIView):
                     {'detail': 'chapter, start_verse and end_verse must be integers.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            resolved = references.resolve_book(translation, book_osis)
+            resolved = references.resolve_book(base, book_osis)
             book_name = resolved.name if resolved else book_osis
 
-        verses = services.resolve_reference(
-            translation=translation,
-            book_osis=book_osis,
-            chapter_number=chapter_number,
-            start_verse_number=start_verse,
-            end_verse_number=end_verse,
-        )
+        try:
+            verses = services.passage(
+                translation, book_osis, chapter_number, start_verse, end_verse)
+        except youversion.Unavailable:
+            return _licensed_unavailable(translation)
         return Response({
             'translation': BibleTranslationSerializer(translation).data,
             'book': book_osis,
@@ -210,8 +215,18 @@ class ScriptureLookupView(APIView):
             # a reference uses this, so they cannot drift apart.
             'reference': references.format_reference(
                 book_name, chapter_number, start_verse, end_verse),
-            'verses': BibleVerseSerializer(verses, many=True).data,
+            'verses': PassageVerseSerializer(verses, many=True).data,
         })
+
+
+def _licensed_unavailable(translation):
+    """503 for a licensed text that cannot be read right now: try again, or switch."""
+    return Response(
+        {'detail': f'{translation.code} could not be loaded just now. Try again, '
+                   'or switch to a translation kept on this phone.',
+         'licensed_unavailable': True},
+        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
 
 
 class TranslationPackView(APIView):
@@ -291,6 +306,11 @@ class ScriptureSearchView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Licensed text cannot be indexed here, so a keyword search runs in the
+        # self-hosted text and says so (`translation` in the answer is that one).
+        remote = translation if services.is_remote(translation) else None
+        if remote:
+            translation = services.text_base(remote)
         kind, payload = search.search(
             translation,
             query,
@@ -312,7 +332,21 @@ class ScriptureSearchView(APIView):
             )
             body['book'] = parsed['osis_code']
             body['chapter'] = parsed['chapter']
-            body['verses'] = BibleVerseSerializer(payload['verses'], many=True).data
+            verses = payload['verses']
+            if remote:
+                try:
+                    verses = services.passage(
+                        remote, parsed['osis_code'], parsed['chapter'],
+                        parsed['start_verse'], parsed['end_verse'])
+                    body['translation'] = BibleTranslationSerializer(remote).data
+                except youversion.Unavailable:
+                    # The answer stays the base's (and `translation` says so). The
+                    # search screen only takes the address from it; the reader then
+                    # asks for the licensed chapter itself and, if YouVersion is
+                    # still out, says so with Try again, rather than this
+                    # silently switching the reader to another translation.
+                    pass
+            body['verses'] = PassageVerseSerializer(verses, many=True).data
         else:
             body['results'] = ScriptureSearchGroupSerializer(payload, many=True).data
             body['total'] = sum(len(group['verses']) for group in payload)
@@ -347,7 +381,7 @@ class VerseShareView(APIView):
 
         query = (request.query_params.get('q') or '').strip()
         if query:
-            parsed = references.parse_reference(query, translation)
+            parsed = references.parse_reference(query, services.text_base(translation))
             if parsed is None:
                 return Response(
                     {'detail': f'{query!r} is not a Scripture reference.'},
@@ -383,6 +417,8 @@ class VerseShareView(APIView):
             # 403, not 400: the request is well-formed, we are simply not licensed
             # to serve that much of this translation at once.
             return Response({'detail': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except youversion.Unavailable:
+            return _licensed_unavailable(translation)
         except LookupError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
