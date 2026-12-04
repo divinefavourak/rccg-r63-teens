@@ -59,8 +59,9 @@ export default function DevotionalScreen() {
   const [celebrating, setCelebrating] = useState(false);
   /** Where a screen reader's focus goes back to when the celebration closes. */
   const donePill = useRef<View>(null);
-  /** When this reading was marked done (ms); a Today fetched after it has the new streak. */
-  const markedAt = useRef(0);
+  /** The streak after this reading, once a Today fetched after the mark has said it. */
+  const [streakAfter, setStreakAfter] = useState<number | null>(null);
+  const refetchToday = today.refetch;
 
   const devotional = query.data;
   /** Where the Bible's back button returns to. */
@@ -92,21 +93,24 @@ export default function DevotionalScreen() {
     else
       markRead.mutate(devotionalId, {
         onSuccess: () => {
-          markedAt.current = Date.now();
+          setStreakAfter(null);
           setCelebrating(true);
+          // The streak comes from a Today fetch started now, after the server
+          // saved the read, so it counts it, whatever the clocks say (comparing
+          // timestamps missed one landing in the same millisecond). Any reading
+          // counts, not only today's: the server records the read for today
+          // whichever devotional it was. If the fetch fails, the moment says
+          // done without a number rather than show the old one.
+          refetchToday()
+            .then((result) => {
+              if (result.status === 'success') {
+                setStreakAfter(result.data?.streak?.current_length ?? null);
+              }
+            })
+            .catch(() => {});
         },
       });
-  }, [devotionalId, isGuest, markRead]);
-
-  // The streak only once Today has been fetched again after the mark: before
-  // that it is the old number, and showing it would be wrong. Any reading
-  // counts, not only today's: the server records the read for today whichever
-  // devotional it was, so an older one keeps the streak going too. (Marking
-  // invalidates Today, which cancels any fetch already on its way.)
-  const streakAfter =
-    celebrating && markedAt.current > 0 && today.dataUpdatedAt > markedAt.current
-      ? (today.data?.streak?.current_length ?? null)
-      : null;
+  }, [devotionalId, isGuest, markRead, refetchToday]);
   const endCelebration = useCallback(() => setCelebrating(false), []);
 
   // No id in the link and today's has not loaded yet: still loading, not broken.
