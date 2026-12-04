@@ -59,6 +59,9 @@ export default function DevotionalScreen() {
   const [celebrating, setCelebrating] = useState(false);
   /** Where a screen reader's focus goes back to when the celebration closes. */
   const donePill = useRef<View>(null);
+  /** The streak after this reading, once a Today fetched after the mark has said it. */
+  const [streakAfter, setStreakAfter] = useState<number | null>(null);
+  const refetchToday = today.refetch;
 
   const devotional = query.data;
   /** Where the Bible's back button returns to. */
@@ -87,13 +90,27 @@ export default function DevotionalScreen() {
     // A guest cannot keep a streak, so finishing is the moment to offer an
     // account — after the reading, never in front of it.
     if (isGuest) setSheetOpen(true);
-    else markRead.mutate(devotionalId, { onSuccess: () => setCelebrating(true) });
-  }, [devotionalId, isGuest, markRead]);
-
-  // The streak only once Today has been fetched again with this reading in it:
-  // before that it is yesterday's number, and showing it would be wrong.
-  const streakAfter =
-    isTodays && today.data?.devotional_completed ? (today.data.streak?.current_length ?? null) : null;
+    else
+      markRead.mutate(devotionalId, {
+        onSuccess: () => {
+          setStreakAfter(null);
+          setCelebrating(true);
+          // The streak comes from a Today fetch started now, after the server
+          // saved the read, so it counts it, whatever the clocks say (comparing
+          // timestamps missed one landing in the same millisecond). Any reading
+          // counts, not only today's: the server records the read for today
+          // whichever devotional it was. If the fetch fails, the moment says
+          // done without a number rather than show the old one.
+          refetchToday()
+            .then((result) => {
+              if (result.status === 'success') {
+                setStreakAfter(result.data?.streak?.current_length ?? null);
+              }
+            })
+            .catch(() => {});
+        },
+      });
+  }, [devotionalId, isGuest, markRead, refetchToday]);
   const endCelebration = useCallback(() => setCelebrating(false), []);
 
   // No id in the link and today's has not loaded yet: still loading, not broken.
