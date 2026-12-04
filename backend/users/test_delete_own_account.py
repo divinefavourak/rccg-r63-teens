@@ -1,11 +1,16 @@
 """Deleting your own account (`POST /auth/me/delete/`): confirmation, places, what is kept."""
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from events.models import EventRegistration
 from events.test_registration_counters import make_event, make_registration
+from payments import registrations
+from payments.services import SquadService
+from payments.test_registrations import CALLBACK, Paid, paid_event, squad_opens, unpaid
+from payments.tests import squad_signature, squad_test_keys, squad_webhook
 from users.models import AuditLog, User
 
 Status = EventRegistration.Status
@@ -125,3 +130,40 @@ class DeleteOwnAccountTests(APITestCase):
         self.assertEqual(entry.action, AuditLog.ActionType.DELETE)
         self.assertIsNone(entry.old_values)
         self.assertNotIn('ada', str(entry.new_values))
+
+
+@squad_test_keys
+class DeletingBeforeARetriedPaymentSettlesTests(APITestCase):
+    """
+    The whole path CodeRabbit asked about on #117: a place whose payment
+    failed, a new checkout opened for it, the account deleted, then the payment
+    lands. The place must still be there, and the payment must confirm it.
+    """
+    webhook = '/api/v1/payments/webhook'
+
+    @patch('events.email_service.EventEmailService.send_registration_confirmed')
+    @patch('events.notifications.notify_payment_received')
+    def test_the_payment_confirms_the_place_after_the_account_is_gone(self, _notify, _email):
+        user = User.objects.create_user(
+            username='ada', email='ada@example.com', password='right-pass-1')
+        registration = unpaid(paid_event(), user=user, payment_status=Paid.FAILED)
+        with patch.object(SquadService, 'open_checkout', side_effect=squad_opens()):
+            payment = registrations.start(registration, CALLBACK)
+
+        self.client.force_authenticate(user)
+        deleted = self.client.post(URL, {'password': 'right-pass-1'}, format='json')
+        self.assertEqual(deleted.status_code, 204)
+        self.client.force_authenticate(None)
+
+        raw = squad_webhook(payment.reference, amount=500000)
+        with self.captureOnCommitCallbacks(execute=True):
+            settled = self.client.post(
+                self.webhook, data=raw, content_type='application/json',
+                HTTP_X_SQUAD_ENCRYPTED_BODY=squad_signature(raw))
+        self.assertEqual(settled.status_code, 200)
+
+        registration.refresh_from_db()
+        self.assertIsNone(registration.user_id)
+        self.assertEqual(registration.payment_status, Paid.PAID)
+        self.assertEqual(registration.status, Status.CONFIRMED)
+        self.assertEqual(registration.attendee_email, 'ada@example.com')
