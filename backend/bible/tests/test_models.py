@@ -31,7 +31,8 @@ class TranslationConstraintTests(TestCase):
         make_translation(code='WEB', is_default=True)
         make_translation(code='KJV', is_default=False)
         make_translation(code='ASV', is_default=False)
-        self.assertEqual(3, BibleTranslation.objects.count())
+        # Local only: migration 0005 adds the licensed (YouVersion) translations.
+        self.assertEqual(3, BibleTranslation.objects.filter(source_type='local').count())
 
     def test_attribution_falls_back_to_code_for_public_domain(self):
         translation = make_translation(code='WEB', copyright_notice='')

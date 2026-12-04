@@ -24,7 +24,7 @@ class BibleTranslationSerializer(serializers.ModelSerializer):
         model = BibleTranslation
         fields = [
             'id', 'code', 'name', 'full_name', 'language_code', 'language_name',
-            'source_type', 'is_public_domain', 'copyright_notice', 'license_source',
+            'source_type', 'remote_id', 'is_public_domain', 'copyright_notice', 'license_source',
             'attribution_required', 'attribution', 'is_offline_capable',
             'is_default', 'is_active', 'sort_order',
         ]
@@ -47,6 +47,21 @@ class BibleVerseSerializer(serializers.ModelSerializer):
     class Meta:
         model = BibleVerse
         fields = ['id', 'chapter', 'number', 'text', 'reference']
+
+
+class PassageVerseSerializer(serializers.Serializer):
+    """
+    A verse as the reader receives it, from a stored row or a licensed source.
+
+    The same JSON as `BibleVerseSerializer`; read-only and not tied to the
+    model, so `services.RemoteVerse` (NIV through YouVersion) fits too.
+    """
+
+    id = serializers.CharField()
+    chapter = serializers.CharField(source='chapter_id', allow_null=True)
+    number = serializers.IntegerField()
+    text = serializers.CharField()
+    reference = serializers.CharField()
 
 
 class BibleChapterSerializer(serializers.ModelSerializer):

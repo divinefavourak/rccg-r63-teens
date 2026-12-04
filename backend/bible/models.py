@@ -55,6 +55,9 @@ class BibleTranslation(UUIDMixin, TimestampMixin):
     source_type = models.CharField(
         max_length=10, choices=SourceType.choices, default=SourceType.LOCAL
     )
+    # For a REMOTE translation: its id at the source. YouVersion's version id
+    # ('111' is the NIV), read by `bible/youversion.py`.
+    remote_id = models.CharField(max_length=40, blank=True)
 
     # Licensing. `copyright_notice` is rendered wherever the license requires it.
     is_public_domain = models.BooleanField(default=False)

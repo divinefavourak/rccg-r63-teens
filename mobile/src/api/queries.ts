@@ -752,7 +752,9 @@ export function useScripture(book: string, chapter: number, translation?: string
       if (saved) return saved;
 
       const fetched = await api.get<ScriptureLookup>('/bible/lookup/?' + params.toString());
-      writeChapter(fetched, !translation);
+      // A licensed translation is read online only: its licence has not been
+      // checked for keeping text on a device, so it is never written down.
+      if (fetched.translation?.source_type !== 'remote') writeChapter(fetched, !translation);
       return fetched;
     },
     // Scripture text is immutable, so once fetched it never needs revalidating.

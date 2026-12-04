@@ -634,6 +634,11 @@ if _running_tests():
 # Squad payment gateway (https://docs.squadco.com). A key that starts
 # `sandbox_` is sent to the sandbox; any other key is sent to live.
 SQUAD_SECRET_KEY = os.getenv("SQUAD_SECRET_KEY", "")
+# YouVersion Platform: licensed Bible translations (NIV, AMP, NASB, TPT) read
+# online, chapter by chapter (bible/youversion.py). YouVersion says an app key
+# is not a secret; licences are accepted per version on platform.youversion.com.
+# Unset, the licensed translations are simply not offered.
+YVP_APP_KEY = os.getenv("YVP_APP_KEY", "").strip()
 FRONTEND_URL=os.getenv("FRONTEND_URL")
 # Where this API is reached from outside, e.g. https://api.example.com. Used
 # for the address Squad sends a payer back to. Unset, the address of the

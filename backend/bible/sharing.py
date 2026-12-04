@@ -72,13 +72,9 @@ def share_payload(translation, book_osis, chapter, start_verse=None, end_verse=N
     whose words we do not have, and returning an empty share card would be worse
     than an honest error.
     """
-    verses = list(services.resolve_reference(
-        translation=translation,
-        book_osis=book_osis,
-        chapter_number=chapter,
-        start_verse_number=start_verse,
-        end_verse_number=end_verse,
-    ))
+    # Licensed translations too (YouVersion); `youversion.Unavailable` is the
+    # caller's to answer.
+    verses = services.passage(translation, book_osis, chapter, start_verse, end_verse)
     if not verses:
         raise LookupError('That passage has no text in this translation.')
 

@@ -103,7 +103,8 @@ class ImportTranslationTests(TestCase):
         import_translation(payload())
         import_translation(payload())
 
-        self.assertEqual(BibleTranslation.objects.count(), 1)
+        # Local only: migration 0005 adds the licensed (YouVersion) translations.
+        self.assertEqual(BibleTranslation.objects.filter(source_type='local').count(), 1)
         self.assertEqual(BibleBook.objects.count(), 2)
         self.assertEqual(BibleChapter.objects.count(), 3)
         self.assertEqual(BibleVerse.objects.count(), 4)

@@ -290,6 +290,11 @@ export interface BibleTranslation {
   id: string;
   code: string;
   name: string;
+  /**
+   * `remote`: a licensed translation (NIV, AMP, NASB, TPT) read online through
+   * the server from YouVersion. Its chapters are never kept on the phone.
+   */
+  source_type?: 'local' | 'remote';
   attribution?: string | null;
   /** Whether the licence allows keeping the text on a device. */
   is_offline_capable?: boolean;
