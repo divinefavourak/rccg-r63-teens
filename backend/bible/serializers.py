@@ -24,7 +24,7 @@ class BibleTranslationSerializer(serializers.ModelSerializer):
         model = BibleTranslation
         fields = [
             'id', 'code', 'name', 'full_name', 'language_code', 'language_name',
-            'source_type', 'remote_id', 'is_public_domain', 'copyright_notice', 'license_source',
+            'source_type', 'remote_provider', 'remote_id', 'is_public_domain', 'copyright_notice', 'license_source',
             'attribution_required', 'attribution', 'is_offline_capable',
             'is_default', 'is_active', 'sort_order',
         ]

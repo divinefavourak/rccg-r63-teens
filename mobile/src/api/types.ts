@@ -544,6 +544,11 @@ export interface ScriptureLookup {
   /** The canonical rendering of the address; never format one locally. */
   reference: string;
   verses: BibleVerse[];
+  /**
+   * API.Bible's fair-use token (NLT, NKJV, The Message): the web app reports it
+   * when it shows these verses (`data/fums.ts`). Null for every other source.
+   */
+  fums_token?: string | null;
 }
 
 /**

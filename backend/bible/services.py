@@ -50,14 +50,22 @@ def resolve_translation(code=None):
     """
     if code:
         found = BibleTranslation.objects.filter(code__iexact=code, is_active=True).first()
-        if found and (not is_remote(found) or _remote_ready()):
+        if found and (not is_remote(found) or remote_ready(found)):
             return found
     return default_translation()
 
 
-def _remote_ready():
-    from . import youversion
-    return youversion.configured()
+def remote_source(translation):
+    """The module a remote translation is read through: `youversion` or `apibible`."""
+    from . import apibible, youversion
+    if translation.remote_provider == BibleTranslation.RemoteProvider.API_BIBLE:
+        return apibible
+    return youversion
+
+
+def remote_ready(translation):
+    """Whether this server holds the key to read a remote translation."""
+    return remote_source(translation).configured()
 
 
 def is_remote(translation):
@@ -76,6 +84,14 @@ def text_base(translation):
     if not is_remote(translation):
         return translation
     return default_translation()
+
+
+class Passage(list):
+    """A passage's verses, with the API.Bible fair-use token when there is one."""
+
+    def __init__(self, verses=(), fums_token=None):
+        super().__init__(verses)
+        self.fums_token = fums_token
 
 
 @dataclass
@@ -103,23 +119,31 @@ def passage(translation, book_osis, chapter_number,
     """
     The verses of a passage, as a list, from wherever the translation lives.
 
-    Self-hosted: `resolve_reference`. Licensed: YouVersion, through
-    `bible/youversion.py`, which raises `youversion.Unavailable` when it cannot
+    Self-hosted: `resolve_reference`. Licensed: YouVersion or API.Bible
+    (`remote_source`), which raise `youversion.Unavailable` when the text cannot
     be read right now. Empty means not in this translation, not an error.
+
+    The list is a `Passage`: from API.Bible it carries the chapter's
+    `fums_token`, which a web page showing the text must report.
     """
     if not is_remote(translation):
-        return list(resolve_reference(
+        return Passage(resolve_reference(
             translation, book_osis, chapter_number, start_verse_number, end_verse_number))
 
-    from . import canon, references, youversion
+    from . import apibible, canon, references
 
-    texts = youversion.chapter(translation.remote_id, book_osis, chapter_number)
+    source = remote_source(translation)
+    fums_token = None
+    if source is apibible:
+        texts, fums_token = apibible.chapter(translation.remote_id, book_osis, chapter_number)
+    else:
+        texts = source.chapter(translation.remote_id, book_osis, chapter_number)
     if start_verse_number:
         end = end_verse_number or start_verse_number
         # A joined block (25-27) answers a request for any verse inside it.
         texts = [(n, last, t) for n, last, t in texts if n <= end and last >= start_verse_number]
     if not texts:
-        return []
+        return Passage()
 
     base = text_base(translation)
     rows = {v.number: v for v in resolve_reference(base, book_osis, chapter_number)} if base else {}
@@ -147,7 +171,7 @@ def passage(translation, book_osis, chapter_number,
             last=last,
             can_mark=row is not None,
         ))
-    return verses
+    return Passage(verses, fums_token=fums_token)
 
 
 def resolve_reference(translation, book_osis, chapter_number,
