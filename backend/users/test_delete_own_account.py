@@ -106,6 +106,18 @@ class DeleteOwnAccountTests(APITestCase):
         registration.refresh_from_db()
         self.assertEqual(registration.status, Status.PENDING)
 
+    def test_a_place_whose_payment_failed_is_kept_for_a_retry(self):
+        # A failed payment can be retried in a new checkout that settles later,
+        # so only free places are ever cancelled.
+        event = make_event(is_free=False, price=5000)
+        registration = make_registration(
+            event, email=self.user.email, user=self.user,
+            status=Status.PENDING, payment_status=Payment.FAILED)
+        self.client.post(URL, {'password': 'right-pass-1'}, format='json')
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, Status.PENDING)
+        self.assertEqual(registration.attendee_email, 'ada@example.com')
+
     def test_the_audit_log_keeps_no_personal_details(self):
         user_id = str(self.user.pk)
         self.client.post(URL, {'password': 'right-pass-1'}, format='json')
