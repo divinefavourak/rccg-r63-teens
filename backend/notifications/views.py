@@ -159,6 +159,7 @@ class PushDeviceView(APIView):
             token=serializer.validated_data['token'],
             platform=serializer.validated_data.get('platform', ''),
             device_name=serializer.validated_data.get('device_name', ''),
+            channel=serializer.validated_data.get('channel', ''),
         )
         return Response(PushDeviceSerializer(device).data, status=status.HTTP_201_CREATED)
 

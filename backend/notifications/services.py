@@ -368,18 +368,20 @@ def retire_subscription(subscription):
 # Phones (the native app)
 # ---------------------------------------------------------------------------
 
-def register_device(user, token, platform='', device_name=''):
+def register_device(user, token, platform='', device_name='', channel=''):
     """
     Register (or reclaim) a phone's push token.
 
     An upsert on `token`, so the app can call this on every launch without
     piling up rows, and so a phone a second teen signs in on moves to them.
+    `channel` is replaced every time, so a phone going back to an older build
+    (which sends none) goes back to `default`.
     """
     device, _ = PushDevice.objects.update_or_create(
         token=token,
         defaults={
             'user': user, 'platform': platform, 'device_name': device_name,
-            'is_active': True, 'failed_at': None,
+            'channel': channel, 'is_active': True, 'failed_at': None,
         },
     )
     return device

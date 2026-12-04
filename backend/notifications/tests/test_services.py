@@ -453,6 +453,49 @@ class SubscriptionTests(TestCase):
         self.assertEqual(response.data['code'], 'subscription_gone')
 
 
+class SubscribeApiTests(TestCase):
+    """
+    `POST /notifications/push/` with an endpoint already on file. Browsers do
+    this every day, after signing back in, and under a second account on a
+    shared phone; each was a 400 from the serializer's uniqueness check.
+    """
+
+    URL = '/api/v1/notifications/push/'
+    BODY = {'endpoint': 'https://push.example/abc', 'p256dh': 'key', 'auth': 'auth'}
+
+    def post(self, user, **changes):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.force_authenticate(user)
+        return client.post(self.URL, {**self.BODY, **changes}, format='json')
+
+    def test_the_same_browser_registering_again_is_accepted(self):
+        user = make_user()
+        self.assertEqual(self.post(user).status_code, 201)
+        self.assertEqual(self.post(user, p256dh='new-key').status_code, 201)
+        subscription = PushSubscription.objects.get(endpoint=self.BODY['endpoint'])
+        self.assertEqual(subscription.p256dh, 'new-key')
+        self.assertTrue(subscription.is_active)
+
+    def test_signing_back_in_turns_the_browser_on_again(self):
+        user = make_user()
+        self.post(user)
+        services.unsubscribe(user, self.BODY['endpoint'])
+        self.assertEqual(self.post(user).status_code, 201)
+        self.assertTrue(PushSubscription.objects.get(endpoint=self.BODY['endpoint']).is_active)
+
+    def test_a_second_account_on_the_same_browser_takes_it_over(self):
+        first, second = make_user(), make_user('other')
+        self.post(first)
+        self.assertEqual(self.post(second).status_code, 201)
+        subscription = PushSubscription.objects.get(endpoint=self.BODY['endpoint'])
+        self.assertEqual(subscription.user, second)
+        self.assertEqual(PushSubscription.objects.count(), 1)
+
+    def test_a_bad_endpoint_is_still_refused(self):
+        self.assertEqual(self.post(make_user(), endpoint='not a url').status_code, 400)
+
+
 class InboxTests(DaytimeMixin, TestCase):
 
     def setUp(self):

@@ -131,6 +131,10 @@ self.addEventListener('push', (event) => {
       self.registration.showNotification(message.title || 'Faith Tribe', {
         body: message.body || '',
         icon: '/icons/icon-192.png',
+        // The small white tree in the phone's status bar (Android), instead
+        // of the browser's own bell.
+        badge: '/icons/badge-96.png',
+        vibrate: [220, 120, 220],
         // The same message arriving twice replaces itself instead of stacking.
         tag: message.id || undefined,
         data: { url: message.url || '', id: message.id || '' },

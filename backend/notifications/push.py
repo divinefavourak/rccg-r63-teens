@@ -159,8 +159,14 @@ def expo_message_for(device, notification):
         'title': payload['title'],
         'body': payload['body'],
         'sound': 'default',
-        # Android posts into this channel; the app creates it on first launch.
-        'channelId': 'default',
+        # Android posts into the channel the app made. From build 15 that is
+        # `alerts`, at high importance, so the message drops down over whatever
+        # is on screen; older builds only have `default` (status bar only), and
+        # a push to a channel the phone lacks is never shown.
+        'channelId': getattr(device, 'channel', '') or 'default',
+        # Delivered at once, even to a phone asleep in Doze, rather than
+        # batched for its next wake-up.
+        'priority': 'high',
         # Only what the app needs to route the tap. Kept small: the inbox row,
         # fetched by id, is the full message.
         'data': {'id': payload['id'], 'url': payload['url'], 'type': payload['type']},

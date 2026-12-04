@@ -36,6 +36,11 @@ const REGISTERED_KEY = 'faithtribe.pushRegistered';
 const REREGISTER_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const SUPPORTED = Platform.OS === 'ios' || Platform.OS === 'android';
 
+/** The Android channel pushes are shown in (see `readToken`). */
+const ALERTS_CHANNEL = 'alerts';
+/** What the server is told to send to: the channel on Android, nothing on iOS. */
+const CHANNEL = Platform.OS === 'android' ? ALERTS_CHANNEL : '';
+
 if (SUPPORTED) {
   // With the app open, a notification still shows as a banner. Silently, and
   // without a badge: the bell on Today already carries the unread dot.
@@ -82,10 +87,28 @@ async function readToken(): Promise<string | null> {
 
   if (Platform.OS === 'android') {
     // Android delivers into a channel, and shows nothing until one exists.
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'Reminders and news',
-      importance: Notifications.AndroidImportance.DEFAULT,
-    }).catch(() => {});
+    // `alerts` is high importance: a message drops down over whatever is on
+    // screen, with sound and a buzz, as a bank's transfer alert does. Android
+    // never lets an app raise an existing channel's importance, so it is a new
+    // channel rather than `default` turned up. `default` stays for the pushes
+    // sent to it before this phone tells the server about `alerts`.
+    await Promise.all([
+      Notifications.setNotificationChannelAsync(ALERTS_CHANNEL, {
+        name: 'Notifications',
+        description: 'Reminders, event updates, tickets and news from Faith Tribe',
+        importance: Notifications.AndroidImportance.HIGH,
+        enableVibrate: true,
+        vibrationPattern: [0, 220, 120, 220],
+        enableLights: true,
+        lightColor: '#10B981',
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        showBadge: true,
+      }),
+      Notifications.setNotificationChannelAsync('default', {
+        name: 'Reminders and news',
+        importance: Notifications.AndroidImportance.DEFAULT,
+      }),
+    ]).catch(() => {});
   }
 
   const projectId =
@@ -124,7 +147,9 @@ async function register(userId: string): Promise<void> {
   const token = await readToken();
   if (!token) return;
   try {
-    const mark = `${userId}|${token}`;
+    // The channel is in the mark, so a phone updated to a build with a new
+    // channel tells the server at once, not up to a week later.
+    const mark = `${userId}|${token}|${CHANNEL}`;
     const last = await AsyncStorage.getItem(REGISTERED_KEY);
     if (last) {
       const [savedMark, at] = last.split('@');
@@ -135,6 +160,7 @@ async function register(userId: string): Promise<void> {
       token,
       platform: Platform.OS,
       device_name: Device.deviceName ?? '',
+      channel: CHANNEL,
     });
     await AsyncStorage.multiSet([
       [TOKEN_KEY, token],
