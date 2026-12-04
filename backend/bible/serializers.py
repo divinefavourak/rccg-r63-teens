@@ -62,6 +62,12 @@ class PassageVerseSerializer(serializers.Serializer):
     number = serializers.IntegerField()
     text = serializers.CharField()
     reference = serializers.CharField()
+    # False for a licensed verse the base text has no row for: it cannot be
+    # bookmarked or highlighted, so the reader does not offer to.
+    can_mark = serializers.SerializerMethodField()
+
+    def get_can_mark(self, obj):
+        return getattr(obj, 'can_mark', True)
 
 
 class BibleChapterSerializer(serializers.ModelSerializer):

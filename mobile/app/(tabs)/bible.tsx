@@ -188,7 +188,7 @@ export default function BibleScreen() {
   // ── Reading history ─────────────────────────────────────────────────────
   const record = useRecordChapterRead();
   const recorded = useRef(new Set<string>());
-  const chapterId = verses[0]?.chapter;
+  const chapterId = verses[0]?.chapter ?? undefined;
 
   const recordRead = record.mutate;
   useFocusEffect(
@@ -319,10 +319,13 @@ export default function BibleScreen() {
   const onCopy = useCallback(async () => {
     if (!selected) return;
     await Clipboard.setStringAsync(
-      copyWords({ text: selected.text, reference: selected.reference, code: translationCode }),
+      copyWords(
+        { text: selected.text, reference: selected.reference, code: translationCode },
+        licence,
+      ),
     );
     setCopied(true);
-  }, [selected, translationCode]);
+  }, [selected, translationCode, licence]);
 
   const onSave = useCallback(() => {
     if (!selected) return;
@@ -351,7 +354,7 @@ export default function BibleScreen() {
       setMarkFailed(false);
       setHighlight.mutate({
         verseId: selected.id,
-        chapterId: selected.chapter,
+        chapterId: selected.chapter ?? undefined,
         color: marked.get(selected.id) === color ? null : color,
       });
     },
@@ -362,7 +365,7 @@ export default function BibleScreen() {
     if (!selected) return;
     setSelected(null);
     setMarkFailed(false);
-    setHighlight.mutate({ verseId: selected.id, chapterId: selected.chapter, color: null });
+    setHighlight.mutate({ verseId: selected.id, chapterId: selected.chapter ?? undefined, color: null });
   }, [selected, setHighlight]);
 
   // ── Rows ────────────────────────────────────────────────────────────────
@@ -609,13 +612,15 @@ export default function BibleScreen() {
             </Text>
             <View className="flex-row gap-3">
               <ActionTile colour="violet" icon="shareUp" label="Share" onPress={onShare} />
-              <ActionTile
-                colour="amber"
-                icon="bookmark"
-                filled={savedAs.has(selected.id)}
-                label={savedAs.has(selected.id) ? 'Saved' : 'Save'}
-                onPress={onSave}
-              />
+              {selected.can_mark !== false && (
+                <ActionTile
+                  colour="amber"
+                  icon="bookmark"
+                  filled={savedAs.has(selected.id)}
+                  label={savedAs.has(selected.id) ? 'Saved' : 'Save'}
+                  onPress={onSave}
+                />
+              )}
               <ActionTile
                 colour="sky"
                 icon={copied ? 'check' : 'copy'}
@@ -631,11 +636,20 @@ export default function BibleScreen() {
                 That did not save. Check your connection and tap again.
               </Text>
             )}
-            <HighlightPicker
-              current={marked.get(selected.id)}
-              onPick={onHighlight}
-              onClear={onClearHighlight}
-            />
+            {selected.can_mark === false ? (
+              // A licensed verse with no match in the self-hosted text: there is
+              // no verse to attach a bookmark or highlight to.
+              <Text className="font-ui text-[14px] leading-5 text-ink-2">
+                This verse can be shared and copied, but not saved or highlighted in{' '}
+                {translationCode}.
+              </Text>
+            ) : (
+              <HighlightPicker
+                current={marked.get(selected.id)}
+                onPick={onHighlight}
+                onClear={onClearHighlight}
+              />
+            )}
           </View>
         )}
       </Sheet>

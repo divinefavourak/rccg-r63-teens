@@ -83,8 +83,10 @@ class RemoteVerse:
     """
     A verse of a licensed translation, shaped like `BibleVerse` where it is read.
 
-    `id` and `chapter_id` are the base translation's (see `text_base`); a verse
-    the base has no row for gets a made-up id that the personal layer refuses.
+    `id` and `chapter_id` are the base translation's (see `text_base`). A verse
+    the base has no row for gets a made-up id and `can_mark=False`, so the
+    reader does not offer to save or highlight it (the personal layer needs a
+    real row). `last` is the final verse of a joined block (v="25-27").
     """
     id: object
     chapter_id: object
@@ -92,6 +94,8 @@ class RemoteVerse:
     number: int
     text: str
     reference: str
+    last: int = 0
+    can_mark: bool = True
 
 
 def passage(translation, book_osis, chapter_number,
@@ -111,8 +115,9 @@ def passage(translation, book_osis, chapter_number,
 
     texts = youversion.chapter(translation.remote_id, book_osis, chapter_number)
     if start_verse_number:
-        last = end_verse_number or start_verse_number
-        texts = [(n, t) for n, t in texts if start_verse_number <= n <= last]
+        end = end_verse_number or start_verse_number
+        # A joined block (25-27) answers a request for any verse inside it.
+        texts = [(n, last, t) for n, last, t in texts if n <= end and last >= start_verse_number]
     if not texts:
         return []
 
@@ -129,7 +134,7 @@ def passage(translation, book_osis, chapter_number,
             id=None, number=chapter_number, book=SimpleNamespace(name=book_name))
 
     verses = []
-    for number, text in texts:
+    for number, last, text in texts:
         row = rows.get(number)
         verses.append(RemoteVerse(
             id=row.id if row else f'{translation.code}:{book_osis}.{chapter_number}.{number}',
@@ -137,7 +142,10 @@ def passage(translation, book_osis, chapter_number,
             chapter=chapter,
             number=number,
             text=text,
-            reference=references.format_reference(book_name, chapter_number, number),
+            reference=references.format_reference(
+                book_name, chapter_number, number, last if last != number else None),
+            last=last,
+            can_mark=row is not None,
         ))
     return verses
 

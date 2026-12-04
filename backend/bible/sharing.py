@@ -117,5 +117,10 @@ def share_payload(translation, book_osis, chapter, start_verse=None, end_verse=N
         # `copy_text` is the Copy action (§3), which is the same content without
         # the growth-loop link — a teen pasting a verse into an essay does not
         # want our URL in it.
-        'copy_text': f'"{text}" — {reference} ({translation.code})',
+        # A licensed text's copyright line goes with a copy too.
+        'copy_text': (
+            f'"{text}" — {reference} ({translation.code})'
+            + (f'\n\n{translation.copyright_notice}'
+               if translation.attribution_required and translation.copyright_notice else '')
+        ),
     }

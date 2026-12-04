@@ -26,7 +26,9 @@ CHAPTER_HTML = (
     '<div class="p"><span class="yv-v" v="17"></span><span class="yv-vlbl">17</span>'
     'Second &amp; last.</div>'
     '<div class="p"><span class="yv-v" v="18-19"></span><span class="yv-vlbl">18-19</span>'
-    'Two joined.</div></div>'
+    'Two joined.</div>'
+    '<div class="p"><span class="yv-v" ev="22" v="20"></span><span class="yv-vlbl">20-22</span>'
+    'Three joined, end first.</div></div>'
 )
 
 
@@ -45,9 +47,10 @@ class SplitVersesTests(TestCase):
         self.assertEqual(
             youversion.split_verses(CHAPTER_HTML),
             [
-                (16, 'First words here. and a line that goes on,'),
-                (17, 'Second & last.'),
-                (18, 'Two joined.'),
+                (16, 16, 'First words here. and a line that goes on,'),
+                (17, 17, 'Second & last.'),
+                (18, 19, 'Two joined.'),
+                (20, 22, 'Three joined, end first.'),
             ],
         )
 
@@ -119,7 +122,7 @@ class LicensedReadingApiTests(APITestCase):
 
     @mock.patch('bible.youversion.chapter')
     def test_lookup_reads_the_licensed_text_with_the_base_verse_ids(self, chapter):
-        chapter.return_value = [(16, 'Licensed sixteen.'), (17, 'Licensed seventeen.')]
+        chapter.return_value = [(16, 16, 'Licensed sixteen.'), (17, 17, 'Licensed seventeen.')]
         response = self.client.get(
             '/api/v1/bible/lookup/', {'book': 'John', 'chapter': 3, 'translation': 'NIV'})
         self.assertEqual(status.HTTP_200_OK, response.status_code)
@@ -130,7 +133,20 @@ class LicensedReadingApiTests(APITestCase):
         self.assertEqual(str(self.verses[0].id), verses[0]['id'])
         self.assertEqual(str(self.chapter.id), verses[0]['chapter'])
         self.assertEqual('John 3:16', verses[0]['reference'])
+        self.assertTrue(verses[0]['can_mark'])
+        # 17 has no WEB row: shown, but not offered for saving or highlighting.
         self.assertEqual('NIV:John.3.17', verses[1]['id'])
+        self.assertFalse(verses[1]['can_mark'])
+
+    @mock.patch('bible.youversion.chapter',
+                return_value=[(16, 16, 'Sixteen.'), (17, 19, 'Seventeen to nineteen.')])
+    def test_a_verse_inside_a_joined_block_is_found(self, _):
+        response = self.client.get(
+            '/api/v1/bible/lookup/',
+            {'book': 'John', 'chapter': 3, 'start_verse': 18, 'translation': 'NIV'})
+        verses = response.data['verses']
+        self.assertEqual(['Seventeen to nineteen.'], [v['text'] for v in verses])
+        self.assertEqual('John 3:17-19', verses[0]['reference'])
 
     @mock.patch('bible.youversion.chapter', side_effect=youversion.Unavailable('down'))
     def test_lookup_says_unavailable_when_youversion_fails(self, _):
@@ -139,20 +155,21 @@ class LicensedReadingApiTests(APITestCase):
         self.assertEqual(status.HTTP_503_SERVICE_UNAVAILABLE, response.status_code)
         self.assertTrue(response.data['licensed_unavailable'])
 
-    @mock.patch('bible.youversion.chapter', return_value=[(16, 'Licensed sixteen.')])
+    @mock.patch('bible.youversion.chapter', return_value=[(16, 16, 'Licensed sixteen.')])
     def test_a_free_text_reference_is_parsed_against_the_base(self, _):
         response = self.client.get('/api/v1/bible/lookup/', {'q': 'John 3:16', 'translation': 'NIV'})
         self.assertEqual(status.HTTP_200_OK, response.status_code)
         self.assertEqual(['Licensed sixteen.'], [v['text'] for v in response.data['verses']])
 
-    @mock.patch('bible.youversion.chapter', return_value=[(16, 'Licensed sixteen.')])
-    def test_share_carries_the_licensed_copyright(self, _):
+    @mock.patch('bible.youversion.chapter', return_value=[(16, 16, 'Licensed sixteen.')])
+    def test_share_and_copy_carry_the_licensed_copyright(self, _):
         response = self.client.get(
             '/api/v1/bible/share/',
             {'book': 'John', 'chapter': 3, 'start_verse': 16, 'translation': 'NIV'})
         self.assertEqual(status.HTTP_200_OK, response.status_code)
-        self.assertIn('Licensed sixteen.', str(response.data))
-        self.assertIn('Biblica', str(response.data))
+        self.assertIn('Licensed sixteen.', response.data['share_text'])
+        self.assertIn('Biblica', response.data['share_text'])
+        self.assertIn('Biblica', response.data['copy_text'])
 
     def test_licensed_translations_are_offered_with_a_key(self):
         response = self.client.get('/api/v1/bible/translations/')

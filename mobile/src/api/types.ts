@@ -319,10 +319,16 @@ export interface BibleBook {
 
 export interface BibleVerse {
   id: string;
-  chapter: string;
+  /** Null for a licensed verse whose book the self-hosted text lacks. */
+  chapter: string | null;
   number: number;
   text: string;
   reference: string;
+  /**
+   * False for a licensed verse (NIV, AMP…) with no matching verse in the
+   * self-hosted text: it can be read, copied and shared, not saved or highlighted.
+   */
+  can_mark?: boolean;
 }
 
 export interface BibleChapterDetail {

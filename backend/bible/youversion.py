@@ -33,7 +33,7 @@ API = 'https://api.youversion.com/v1'
 TIMEOUT = 8
 CACHE_SECONDS = 60 * 60 * 24
 # Bump when the cached shape changes, so old entries are not read as new.
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 # OSIS codes (bible/canon.py) to the USFM codes YouVersion addresses books by.
 USFM = {
@@ -54,9 +54,12 @@ USFM = {
 }
 _USFM_BY_LOWER = {osis.lower(): code for osis, code in USFM.items()}
 
-# The empty anchor YouVersion puts before each verse: v="16", or v="4-5" when a
-# translation joins verses. Only the first number is the verse's address.
-_VERSE_MARK = re.compile(r'<span class="yv-v" v="(\d+)[^"]*"\s*>\s*</span>')
+# The empty anchor YouVersion puts before each verse: `v="16"`. Where a
+# translation joins verses into one block (TPT does, often), the end comes as
+# `ev="27" v="26"`, attributes in either order, or as a range `v="26-27"`.
+_VERSE_MARK = re.compile(r'<span class="yv-v"([^>]*)>\s*</span>')
+_V = re.compile(r'(?<![\w-])v="(\d+)(?:-(\d+))?')
+_EV = re.compile(r'(?<![\w-])ev="(\d+)"')
 _LABEL = re.compile(r'<span class="yv-vlbl">.*?</span>', re.S)
 _NOTE = re.compile(r'<span class="yv-n[^"]*".*?</span>\s*</span>', re.S)
 _TAG = re.compile(r'<[^>]+>')
@@ -77,31 +80,40 @@ def usfm_book(book_osis):
 
 def split_verses(content):
     """
-    `[(number, text), ...]` from a chapter's HTML, in order.
+    `[(number, last, text), ...]` from a chapter's HTML, in order.
 
-    Text before the first verse marker (a heading) is dropped. Paragraph and
-    poetry-line breaks become spaces, as in the self-hosted texts.
+    `last` is the final verse a block covers: the same as `number`, except
+    where a translation joins verses (v="25-27" gives 25, 27), so a request
+    for verse 26 can still find its text. Text before the first verse marker
+    (a heading) is dropped. Paragraph and poetry-line breaks become spaces, as
+    in the self-hosted texts.
     """
     content = _NOTE.sub('', content)
     parts = _VERSE_MARK.split(content)
     verses = []
-    # parts = [before, n1, text1, n2, text2, ...]
+    # parts = [before, attributes1, text1, attributes2, text2, ...]
     for i in range(1, len(parts) - 1, 2):
-        number = int(parts[i])
+        v = _V.search(parts[i])
+        if not v:
+            continue
+        number = int(v.group(1))
+        ev = _EV.search(parts[i])
+        end = int(ev.group(1)) if ev else int(v.group(2)) if v.group(2) else number
+        last = max(number, end)
         text = _LABEL.sub('', parts[i + 1])
         text = html.unescape(_TAG.sub(' ', text))
         text = _SPACE.sub(' ', text).strip()
         if verses and verses[-1][0] == number:
             # The same verse split across a paragraph break: join it up.
-            verses[-1] = (number, f'{verses[-1][1]} {text}'.strip())
+            verses[-1] = (number, max(last, verses[-1][1]), f'{verses[-1][2]} {text}'.strip())
         elif text:
-            verses.append((number, text))
+            verses.append((number, last, text))
     return verses
 
 
 def chapter(remote_id, book_osis, chapter_number):
     """
-    The verses of one chapter, `[(number, text), ...]`.
+    The verses of one chapter, `[(number, last, text), ...]` (see `split_verses`).
 
     `[]` when the translation has no such book or chapter (TPT has only some of
     the Old Testament): that is "not in this translation", not a failure.
