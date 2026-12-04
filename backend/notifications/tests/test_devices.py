@@ -284,3 +284,37 @@ class ExpoBackendTests(TestCase):
 
         self.device.refresh_from_db()
         self.assertTrue(self.device.is_active)
+
+
+class AndroidChannelTests(TestCase):
+    """
+    Which Android channel a phone's pushes go to. Builds that made the
+    high-importance `alerts` channel say so on registering; older ones only
+    have `default`, and a push to a channel the phone lacks is never shown.
+    """
+
+    def setUp(self):
+        self.user = make_user()
+        self.notification = services.send(
+            self.user, NotificationType.SYSTEM, 'Camp moved', 'Now on Saturday.')
+
+    def test_an_older_build_keeps_the_default_channel(self):
+        device = services.register_device(self.user, TOKEN, platform='android')
+        message = push.expo_message_for(device, self.notification)
+        self.assertEqual(message['channelId'], 'default')
+        self.assertEqual(message['priority'], 'high')
+
+    def test_a_build_with_the_alerts_channel_gets_it(self):
+        client = APIClient()
+        client.force_authenticate(self.user)
+        response = client.post(
+            reverse('notification-devices'),
+            {'token': TOKEN, 'platform': 'android', 'channel': 'alerts'}, format='json')
+        self.assertEqual(response.status_code, 201)
+        device = PushDevice.objects.get(token=TOKEN)
+        self.assertEqual(push.expo_message_for(device, self.notification)['channelId'], 'alerts')
+
+    def test_going_back_to_an_older_build_goes_back_to_default(self):
+        services.register_device(self.user, TOKEN, platform='android', channel='alerts')
+        device = services.register_device(self.user, TOKEN, platform='android')
+        self.assertEqual(push.expo_message_for(device, self.notification)['channelId'], 'default')

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { AccessibilityInfo, findNodeHandle, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import Animated, {
   cancelAnimation,
@@ -583,6 +584,9 @@ function Moment({
     opacity: numberIn.value,
     transform: [{ scale: still ? 1 : 1 + 0.1 * tick.value + 0.45 * slam.value }],
   }));
+  // The moment draws behind the status and navigation bars (the Modal is
+  // translucent), so its edges keep clear of them.
+  const insets = useSafeAreaInsets();
   const afterStyle = useAnimatedStyle(() => ({
     opacity: after.value,
     transform: [{ translateY: still ? 0 : (1 - after.value) * 16 }],
@@ -590,9 +594,16 @@ function Moment({
 
   return (
     <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}>
-      {/* Centred when there is room; scrolls when there is not (a short split-
-          screen pane, large text), so Continue is always reachable. */}
-      <ScrollView bounces={false} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      {/* Centred when there is room; scrolls when there is not (a small phone,
+          a larger display size or font, a split-screen pane). Continue is not
+          in here: it is pinned below, so it is never under the fold or behind
+          Android's navigation bar. */}
+      <ScrollView
+        bounces={false}
+        style={styles.scrollArea}
+        contentContainerStyle={[styles.scroll, { paddingTop: insets.top }]}
+        showsVerticalScrollIndicator={false}
+      >
       {/* A tap anywhere during the count skips to the landing. */}
       <Pressable onPress={() => skip.current?.()} accessible={false} style={styles.fill}>
         <Text ref={heading} style={styles.kicker} accessibilityRole="header">
@@ -663,24 +674,30 @@ function Moment({
           ) : (
             <Text style={styles.message}>Your reading is marked. See you tomorrow.</Text>
           )}
-          <Pressable
-            onPress={dismiss}
-            disabled={!done}
-            accessibilityRole="button"
-            accessibilityLabel="Continue"
-            style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-          >
-            <Text style={styles.buttonText}>Continue</Text>
-          </Pressable>
         </Animated.View>
       </Pressable>
       </ScrollView>
+      <Animated.View
+        style={[styles.footer, { paddingBottom: insets.bottom + 20 }, afterStyle]}
+        pointerEvents={done ? 'auto' : 'none'}
+      >
+        <Pressable
+          onPress={dismiss}
+          disabled={!done}
+          accessibilityRole="button"
+          accessibilityLabel="Continue"
+          style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
+        >
+          <Text style={styles.buttonText}>Continue</Text>
+        </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   scrim: { backgroundColor: 'rgba(16,10,6,0.96)' },
+  scrollArea: { flex: 1 },
   scroll: { flexGrow: 1 },
   fill: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 },
   kicker: {
@@ -714,9 +731,10 @@ const styles = StyleSheet.create({
     textShadowRadius: 24,
     textShadowOffset: { width: 0, height: 0 },
   },
-  // Tall enough for the label, week, message and button from the start, so the
-  // flame and number do not jump when a late streak fills it in.
-  after: { alignItems: 'center', width: '100%', maxWidth: 360, minHeight: 252 },
+  // Tall enough for the label, week and message from the start, so the flame
+  // and number do not jump when a late streak fills it in.
+  after: { alignItems: 'center', width: '100%', maxWidth: 360, minHeight: 172 },
+  footer: { alignSelf: 'center', width: '100%', maxWidth: 408, paddingHorizontal: 24, paddingTop: 12 },
   label: { fontFamily: 'Inter_800ExtraBold', fontSize: 22, lineHeight: 28, color: '#FFFFFF', marginTop: -4 },
   week: {
     flexDirection: 'row',
@@ -771,7 +789,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFC857',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 26,
   },
   buttonPressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
   buttonText: { fontFamily: 'Inter_800ExtraBold', fontSize: 17, letterSpacing: 0.3, color: '#1C1916' },

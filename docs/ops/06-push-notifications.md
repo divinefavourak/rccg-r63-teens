@@ -111,6 +111,32 @@ the worker and beat (below), so a test that arrives proves delivery, not the clo
   never", and the push service still answered 201, so nearly every push to a
   sleeping phone was dropped without an error. Reminders are held 4 hours,
   receipts 3 days, everything else a day.
+- **Every web push is sent with `Urgency: high`**, which asks Apple's and
+  Google's push services to deliver it at once, low-power mode included, rather
+  than hold it for the device's next wake-up. (Phones ask the same through
+  Expo's `priority: high`.) It is a request, not a guarantee: a 201 from the
+  push service means it accepted the message, not that the device got it, and
+  a phone that is off or out of signal still gets it late or, past the TTL, not
+  at all. How it looks on an iPhone (banner or
+  not) is the person's own Settings → Notifications → Faith Tribe.
+- **Registering again is always accepted.** `POST /notifications/push/` is an
+  upsert on `endpoint`, and a browser sends the same endpoint again every day,
+  after signing back in, and under a second account on a shared phone (the row
+  moves to that account). Its serializer drops the model's uniqueness check, as
+  the phone one does for `token`; with the check, every one of those was a 400
+  and the browser went quiet (found 2026-12-04: Caddy's log showed almost every
+  re-registration refused, the sign-out/sign-in one included).
+- **Phones show pushes as heads-up alerts (Android).** From build 15 the app
+  makes a high-importance channel, `alerts`, so a message drops down over the
+  screen with sound and a buzz (lock-screen text stays private), and reports it
+  on registering only if the channel was made
+  (`PushDevice.channel`). The server sends each phone to the channel it reported
+  and at `priority: high`; a phone on an older build reports none and keeps
+  `default` (status bar only), because Expo does not show a push aimed at a
+  channel the phone lacks. Android never lets an app raise an existing channel's
+  importance, so a louder channel always needs a new id. The small status-bar
+  icon is `mobile/assets/notification-icon.png` (white tree on transparent);
+  browsers use the same tree as their `badge`.
 - **One dead device never blocks the others** — each subscription is delivered
   independently, and a failure on one is logged and skipped.
 - **The scheduler must be running.** The habit ladder, event reminders, and the

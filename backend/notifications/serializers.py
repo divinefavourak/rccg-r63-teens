@@ -63,7 +63,16 @@ class PushSubscriptionSerializer(serializers.ModelSerializer):
 
     `user` is never accepted from the client — ownership comes from the request,
     or one teen could register a push endpoint against another's account.
+
+    `endpoint` drops the model's uniqueness validator, as `PushDeviceSerializer`
+    does for `token`: a browser offers the same endpoint again every day, after
+    signing back in, and under a second account on a shared phone, and the view
+    upserts it through `services.subscribe`. With the validator every one of
+    those was a 400 before the view ran, and that browser stopped getting
+    notifications.
     """
+
+    endpoint = serializers.URLField(max_length=500)
 
     class Meta:
         model = PushSubscription
@@ -84,7 +93,7 @@ class PushDeviceSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PushDevice
-        fields = ['id', 'token', 'platform', 'device_name', 'created_at']
+        fields = ['id', 'token', 'platform', 'device_name', 'channel', 'created_at']
         read_only_fields = ['id', 'created_at']
 
     def validate_token(self, value):

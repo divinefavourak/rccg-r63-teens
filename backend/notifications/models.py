@@ -336,6 +336,10 @@ class PushDevice(UUIDMixin, TimestampMixin):
     token = models.CharField(max_length=255, unique=True)
     platform = models.CharField(max_length=16, choices=Platform.choices, blank=True)
     device_name = models.CharField(max_length=120, blank=True)
+    # The Android notification channel the app made for pushes, as it reports
+    # on registering. Blank for builds before it said: those only have
+    # `default`, and a push to a channel the phone lacks is never shown.
+    channel = models.CharField(max_length=40, blank=True)
 
     is_active = models.BooleanField(default=True, db_index=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
