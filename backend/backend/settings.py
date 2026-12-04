@@ -639,6 +639,8 @@ SQUAD_SECRET_KEY = os.getenv("SQUAD_SECRET_KEY", "")
 # is not a secret; licences are accepted per version on platform.youversion.com.
 # Unset, the licensed translations are simply not offered.
 YVP_APP_KEY = os.getenv("YVP_APP_KEY", "").strip()
+# API.Bible (bible/apibible.py): NLT, NKJV and The Message. Unset = not offered.
+API_BIBLE_KEY = os.getenv("API_BIBLE_KEY", "").strip()
 FRONTEND_URL=os.getenv("FRONTEND_URL")
 # Where this API is reached from outside, e.g. https://api.example.com. Used
 # for the address Squad sends a payer back to. Unset, the address of the

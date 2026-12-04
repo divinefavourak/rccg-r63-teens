@@ -59,6 +59,16 @@ class BibleTranslation(UUIDMixin, TimestampMixin):
     # ('111' is the NIV), read by `bible/youversion.py`.
     remote_id = models.CharField(max_length=40, blank=True)
 
+    class RemoteProvider(models.TextChoices):
+        YOUVERSION = 'youversion', 'YouVersion Platform'
+        API_BIBLE = 'api_bible', 'API.Bible'
+
+    # Where a REMOTE translation is read from (`bible/youversion.py`,
+    # `bible/apibible.py`). Blank is YouVersion, the first source, so the rows
+    # made before this field need nothing.
+    remote_provider = models.CharField(
+        max_length=20, choices=RemoteProvider.choices, blank=True)
+
     # Licensing. `copyright_notice` is rendered wherever the license requires it.
     is_public_domain = models.BooleanField(default=False)
     copyright_notice = models.TextField(blank=True)

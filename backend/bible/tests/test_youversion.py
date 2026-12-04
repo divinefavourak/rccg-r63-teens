@@ -97,7 +97,9 @@ class ChapterFetchTests(TestCase):
             youversion.chapter('111', 'John', 3)
 
 
-@override_settings(YVP_APP_KEY='test-key', CACHES=LOCMEM)
+# API.Bible's key is pinned off, so these see only the YouVersion translations
+# whatever the local environment holds (bible/tests/test_apibible.py has those).
+@override_settings(YVP_APP_KEY='test-key', API_BIBLE_KEY='', CACHES=LOCMEM)
 class LicensedReadingApiTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
@@ -110,7 +112,7 @@ class LicensedReadingApiTests(APITestCase):
     def test_the_licensed_translations_are_added_by_migration(self):
         self.assertEqual(
             {'NIV': '111', 'NIrV': '110', 'AMP': '1588', 'NASB': '2692', 'TPT': '1849'},
-            dict(BibleTranslation.objects.filter(source_type='remote')
+            dict(BibleTranslation.objects.filter(source_type='remote', remote_provider='')
                  .values_list('code', 'remote_id')),
         )
         self.assertFalse(niv().is_offline_capable)

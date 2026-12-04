@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 from identity.authorization import HasPermissionOrReadOnly, has_any_permission
 from identity.permissions_registry import Perm
 
-from . import packs, references, search, services, sharing, youversion
+from . import apibible, packs, references, search, services, sharing, youversion
 from .models import (
     BibleBook, BibleChapter, BibleTranslation, BibleVerse, Bookmark,
     Highlight, Note, ReadingHistory, ReadingProgress,
@@ -54,8 +54,18 @@ class BibleTranslationViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(is_active=True)
             # A licensed translation this server has no key to read would only
             # ever fail to open, so readers do not see it offered.
-            if not youversion.configured():
-                queryset = queryset.exclude(source_type=BibleTranslation.SourceType.REMOTE)
+            for provider, source in (
+                (BibleTranslation.RemoteProvider.YOUVERSION, youversion),
+                (BibleTranslation.RemoteProvider.API_BIBLE, apibible),
+            ):
+                if not source.configured():
+                    remote = queryset.filter(source_type=BibleTranslation.SourceType.REMOTE)
+                    if provider == BibleTranslation.RemoteProvider.YOUVERSION:
+                        # Blank is YouVersion (rows made before the field).
+                        remote = remote.filter(remote_provider__in=('', provider))
+                    else:
+                        remote = remote.filter(remote_provider=provider)
+                    queryset = queryset.exclude(pk__in=remote.values('pk'))
         return queryset
 
     @action(detail=False, methods=['get'], permission_classes=[AllowAny])
@@ -216,6 +226,9 @@ class ScriptureLookupView(APIView):
             'reference': references.format_reference(
                 book_name, chapter_number, start_verse, end_verse),
             'verses': PassageVerseSerializer(verses, many=True).data,
+            # API.Bible's fair-use token: the web reader reports it when it shows
+            # these verses (docs/08 §11). Null for every other source.
+            'fums_token': getattr(verses, 'fums_token', None),
         })
 
 
@@ -347,6 +360,7 @@ class ScriptureSearchView(APIView):
                     # silently switching the reader to another translation.
                     pass
             body['verses'] = PassageVerseSerializer(verses, many=True).data
+            body['fums_token'] = getattr(verses, 'fums_token', None)
         else:
             body['results'] = ScriptureSearchGroupSerializer(payload, many=True).data
             body['total'] = sum(len(group['verses']) for group in payload)

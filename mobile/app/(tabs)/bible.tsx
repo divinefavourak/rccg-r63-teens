@@ -39,6 +39,7 @@ import {
   type PopColour,
   type ReaderTokens,
 } from '../../src/theme/tokens';
+import { reportScriptureView } from '../../src/data/fums';
 
 /** A chapter counts as read once it has been open this long. */
 const READ_AFTER_MS = 10_000;
@@ -79,6 +80,10 @@ export default function BibleScreen() {
   const [sheet, setSheet] = useState<'translation' | 'text' | null>(null);
 
   const passage = useScripture(book, chapter, translation);
+  // NLT, NKJV and The Message (API.Bible): on the web, each chapter shown is
+  // reported for fair use. Nothing happens on a phone or for other translations.
+  const fumsToken = passage.data?.fums_token;
+  useEffect(() => reportScriptureView(fumsToken), [fumsToken]);
   const books = useBooks();
   const translations = useTranslations();
   const bookmarks = useBookmarks(!isGuest);
