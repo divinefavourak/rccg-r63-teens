@@ -1,0 +1,51 @@
+{% comment %}
+The post-deploy check (test_email_deploy), sent from every sender release.sh
+tests. Deliberately not on _base.html: it is a message to whoever runs the
+server, so it looks like a terminal. deploy_check.txt is the plain-text part.
+Monospace in a <pre>, inline styles only, so Gmail keeps the alignment.
+{% endcomment %}{% load tz %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Faith Tribe deploy check</title>
+</head>
+<body style="margin:0;padding:0;background-color:#0B0E0C;">
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">[ OK ] mail sent from the {{ environment }} server, build {{ release }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0B0E0C">
+<tr>
+<td align="center" style="padding:24px 10px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr>
+<td bgcolor="#0B0E0C" style="border:1px solid #23302A;padding:18px 16px;">
+<pre style="margin:0;font-family:'SFMono-Regular',Menlo,Consolas,'Liberation Mono','Courier New',monospace;font-size:12px;line-height:16px;color:#C9D1CB;white-space:pre-wrap;word-break:break-word;"><span style="color:#4ADE80;"> ___ _   ___ _____ _  _   _____ ___ ___ ___ ___
+| __/_\ |_ _|_   _| || | |_   _| _ \_ _| _ ) __|
+| _/ _ \ | |  | | | __ |   | | |   /| || _ \ _|
+|_/_/ \_\___| |_| |_||_|   |_| |_|_\___|___/___|</span>
+
+<span style="color:#6B7A71;">Faith Tribe API :: post-deploy mail check
+------------------------------------------------</span>
+
+  <span style="color:#4ADE80;font-weight:bold;">[ OK ]</span>  mail sent from this server
+
+  <span style="color:#6B7A71;">sender ......</span> {{ sender_key }}
+  <span style="color:#6B7A71;">from ........</span> {{ from_email }}
+  <span style="color:#6B7A71;">server ......</span> {{ environment }}
+  <span style="color:#6B7A71;">build .......</span> <span style="color:#FACC15;">{{ release }}</span>
+  <span style="color:#6B7A71;">relay .......</span> {{ mail_host }}
+  <span style="color:#6B7A71;">sent ........</span> {% timezone "Africa/Lagos" %}{{ sent_at|date:"Y-m-d H:i" }} WAT{% endtimezone %}
+
+<span style="color:#6B7A71;">------------------------------------------------</span>
+<span style="color:#4ADE80;">$</span> exit 0<span style="color:#4ADE80;">&#9608;</span>
+
+<span style="color:#6B7A71;">No reply needed. If a sender's check never
+arrives, the release log on the VPS says why.</span></pre>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>

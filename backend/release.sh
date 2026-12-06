@@ -4,8 +4,8 @@
 # worker wait for it to finish, so `docker compose up -d` always runs it first.
 #
 # The same steps as build.sh, without installing packages or collecting static
-# files: the image already did both. build.sh stays for Render until Render is
-# switched off.
+# files: the image already did both. build.sh is the old Render build script,
+# kept only until Render is switched off.
 set -o errexit
 
 python manage.py migrate --no-input
