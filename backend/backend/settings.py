@@ -508,6 +508,9 @@ REST_FRAMEWORK = {
         'public_hierarchy': '120/min',
         # Claiming a coordinator's seat with its ticket number and code.
         'ticket_claim': os.getenv('TICKET_CLAIM_THROTTLE_RATE', '10/min'),
+        # Drawing an "I'm coming" card (events/coming_card.py) takes a moment of
+        # CPU; plenty for a teen trying colours, not for a loop.
+        'coming_card': os.getenv('COMING_CARD_THROTTLE_RATE', '30/min'),
     },
 }
 

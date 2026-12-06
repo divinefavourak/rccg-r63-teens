@@ -1044,3 +1044,34 @@ export interface ReceiptInput {
   bank_reference: string;
   file: { uri: string; mimeType?: string; fileName?: string };
 }
+
+/** What a coming card says at the top (`events/coming_card.py` PHRASES). */
+export type ComingCardPhrase = 'coming' | 'there';
+/** The card's background, one of the app's colour-block colours. */
+export type ComingCardTheme = 'green' | 'amber' | 'violet' | 'pink' | 'sky';
+/** Full screen for a status or story (9:16), or 4:5 for a feed post. */
+export type ComingCardShape = 'story' | 'post';
+/** Whose face goes on it: the teen's own photo, one chosen for the card, or their initial. */
+export type ComingCardPhotoSource = 'profile' | 'upload' | 'none';
+
+/** An "I'm coming" card, drawn by the server for one of the teen's registrations. */
+export interface ComingCard {
+  /** The card as a `data:image/jpeg;base64,…` URL. */
+  image: string;
+  filename: string;
+  /** The words to post with it, ending with the event's link. */
+  share_text: string;
+  share_url: string;
+  /** False when the profile photo was asked for but there is none: the card shows an initial. */
+  used_photo: boolean;
+}
+
+export interface ComingCardInput {
+  registration: string;
+  phrase: ComingCardPhrase;
+  theme: ComingCardTheme;
+  shape: ComingCardShape;
+  photo_source: ComingCardPhotoSource;
+  /** Only with `photo_source: 'upload'`. */
+  photo?: { uri: string; mimeType?: string; fileName?: string; file?: Blob };
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Linking, Platform, ScrollView, Share, Text, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { createURL } from 'expo-linking';
@@ -256,6 +256,12 @@ export default function TicketScreen() {
     .filter(Boolean)
     .join(' · ');
   const holder = ticket.attendee_name;
+  // Worth announcing while the event is still ahead or on: the ticket holds a
+  // place (`EventRegistration.HOLDS_A_PLACE`) and has not been used yet.
+  const canBrag =
+    !arrived &&
+    (ticket.status === 'confirmed' || ticket.status === 'pending') &&
+    (endsAt ?? startsAt ?? 0) > Date.now();
 
   return (
     <View className="flex-1 bg-surf-base">
@@ -363,6 +369,24 @@ export default function TicketScreen() {
             </View>
           </View>
         </View>
+
+        {canBrag && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Make an I’m coming card to share"
+            onPress={() => router.push({ pathname: '/coming-card/[id]', params: { id: ticket.id } })}
+            className="w-full flex-row items-center gap-3 rounded-2xl bg-pop-amber py-3 pl-3 pr-4 active:opacity-80"
+          >
+            <Object3D name="rocket" size={56} />
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="font-ui-b text-[17px] leading-6 text-pop-on">Tell your friends you’re coming</Text>
+              <Text className="font-ui text-[14px] leading-5 text-pop-on">
+                Make an “I’m coming” card for your status, with your photo on it.
+              </Text>
+            </View>
+            <Icon name="chevronRight" size={20} color="#1C1916" />
+          </Pressable>
+        )}
 
         {!!ticket.bed && (
           <View className="w-full gap-1 rounded-2xl bg-surf-sunken p-4">

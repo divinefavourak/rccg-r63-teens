@@ -205,6 +205,7 @@ function AppShell({ fontsSettled }: { fontsSettled: boolean }) {
             <Stack.Screen name="events/past" />
             <Stack.Screen name="ticket/[id]" />
             <Stack.Screen name="ticket/claim" />
+            <Stack.Screen name="coming-card/[id]" />
             <Stack.Screen name="tickets" />
             <Stack.Screen name="progress" />
             <Stack.Screen name="saved" />

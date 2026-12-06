@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { m } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { Calendar, Clock, Globe, Mail, MapPin, Phone, Ticket } from 'lucide-react';
+import { Calendar, Clock, Globe, Mail, Megaphone, MapPin, Phone, Ticket } from 'lucide-react';
 import api from '../api/axios';
 import { type Event } from '../types';
 import { useAuthContext } from '../context/AuthContext';
@@ -12,11 +12,15 @@ import SitePage, { CARD, PROSE_LINK, Section } from '../components/site/SitePage
 import PageHeader from '../components/site/PageHeader';
 import { NextLinks } from '../components/site/ContentBlocks';
 import EventRegistrationDialog, { type Prefill } from '../components/site/EventRegistrationDialog';
+import ComingCardDialog from '../components/site/ComingCardDialog';
 import { IN_VIEW, fadeUp, stagger } from '../components/site/motion';
 import { OBJECTS } from '../assets/site';
 import { eventLd } from '../../seo/schema.mjs';
 import { eventDescription } from '../../seo/site.mjs';
 import { eventDay, eventPlace, eventPriceLabel, eventTime, spotsLeft } from '../lib/eventDisplay';
+
+/** Registration statuses that hold a place (`EventRegistration.HOLDS_A_PLACE`). */
+const HOLDS_A_PLACE = ['pending', 'confirmed', 'checked_in', 'attended'];
 
 /** One titled card in the event's main column. */
 const Block = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -44,7 +48,22 @@ const EventDetail = () => {
     const [loaded, setLoaded] = useState<{ id: string; event: Event } | null>(null);
     const event = loaded && loaded.id === id ? loaded.event : null;
     const [dialogOpen, setDialogOpen] = useState(false);
-    const [registered, setRegistered] = useState(false);
+    // The signed-in user's registration for this event: made just now, or
+    // found among theirs. Its id is what the "I'm coming" card is made from.
+    // Kept with the event and the account it was found for, so it means
+    // nothing once either changes: another event, a log out, another account.
+    const [registration, setRegistration] = useState<
+        { eventId: string; userId: string; id: string; status: string } | null
+    >(null);
+    const current =
+        registration && user && registration.eventId === id && registration.userId === String(user.id)
+            ? registration
+            : null;
+    const registered = current !== null;
+    const waitlisted = current?.status === 'waitlisted';
+    // Only a held place can be announced (`EventRegistration.HOLDS_A_PLACE`).
+    const registrationId = current && !waitlisted ? current.id : null;
+    const [cardOpen, setCardOpen] = useState(false);
     // Read once per visit. Registration state should not flip mid-render.
     const [now] = useState(() => Date.now());
 
@@ -65,11 +84,48 @@ const EventDetail = () => {
         };
     }, [id, navigate]);
 
+    // Already registered, on an earlier visit or in the app: say so, and
+    // offer the card. Only a place that is still held counts.
+    useEffect(() => {
+        let cancelled = false;
+        if (!id || !user) return;
+        api.get('/events/registrations/mine/')
+            .then(({ data }) => {
+                const list: { id: string; event: string; status: string }[] = Array.isArray(data) ? data : data.results || [];
+                const mine = list.find(
+                    (r) => r.event === id && [...HOLDS_A_PLACE, 'waitlisted'].includes(r.status),
+                );
+                if (cancelled) return;
+                // None found clears an earlier answer, as for a registration
+                // cancelled elsewhere since.
+                setRegistration(
+                    mine ? { eventId: id, userId: String(user.id), id: mine.id, status: mine.status } : null,
+                );
+            })
+            .catch(() => {
+                // Not knowing only hides the card; the page still works.
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [id, user]);
+
     const closeDialog = useCallback(() => setDialogOpen(false), []);
-    const onRegistered = useCallback(() => {
-        setDialogOpen(false);
-        setRegistered(true);
-    }, []);
+    const closeCard = useCallback(() => setCardOpen(false), []);
+    // After registering, the Register button that opened the card is gone;
+    // focus lands on the share button that replaced it.
+    const shareRef = useRef<HTMLButtonElement>(null);
+    const shareButton = useCallback(() => shareRef.current, []);
+    const onRegistered = useCallback(
+        (made: { id: string; status: string }) => {
+            setDialogOpen(false);
+            if (!id || !user) return;
+            setRegistration({ eventId: id, userId: String(user.id), id: made.id, status: made.status });
+            // The moment to tell friends is right now, once there is a place to tell them about.
+            if (HOLDS_A_PLACE.includes(made.status)) setCardOpen(true);
+        },
+        [id, user],
+    );
 
     const openDialog = () => {
         if (!user) {
@@ -108,7 +164,9 @@ const EventDetail = () => {
         { name: event.title, path: canonicalPath },
     ];
 
-    const status = registered
+    const status = waitlisted
+        ? 'ON THE WAITLIST'
+        : registered
         ? 'YOU ARE REGISTERED'
         : started
           ? new Date(event.end_datetime || event.start_datetime).getTime() < now
@@ -341,10 +399,27 @@ const EventDetail = () => {
                         ) : null}
 
                         <m.div variants={fadeUp}>
-                            {registered ? (
-                                <p className="rounded-full bg-pop-green px-5 py-4 text-center text-body-md-strong text-pop-on">
-                                    You are registered
+                            {waitlisted ? (
+                                <p className="rounded-3xl bg-surface-sunken px-5 py-4 text-center text-body-sm text-content-secondary">
+                                    You’re on the waitlist. We’ll email you if a place opens up.
                                 </p>
+                            ) : registered ? (
+                                <div className="flex flex-col gap-3">
+                                    <p className="rounded-full bg-pop-green px-5 py-4 text-center text-body-md-strong text-pop-on">
+                                        You are registered
+                                    </p>
+                                    {!started && (
+                                        <button
+                                            ref={shareRef}
+                                            type="button"
+                                            onClick={() => setCardOpen(true)}
+                                            className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-full bg-ink text-body-md-strong text-on-ink transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                                        >
+                                            <Megaphone size={18} aria-hidden />
+                                            Share that you’re coming
+                                        </button>
+                                    )}
+                                </div>
                             ) : byCoordinator && !started ? (
                                 <p className="rounded-3xl bg-surface-sunken px-5 py-4 text-center text-body-sm text-content-secondary">
                                     Coordinators register people for this event. Ask yours for a code, then
@@ -390,6 +465,15 @@ const EventDetail = () => {
 
             {dialogOpen && (
                 <EventRegistrationDialog event={event} prefill={prefill} onClose={closeDialog} onRegistered={onRegistered} />
+            )}
+
+            {cardOpen && registrationId && (
+                <ComingCardDialog
+                    registrationId={registrationId}
+                    eventTitle={event.title}
+                    onClose={closeCard}
+                    returnFocusTo={shareButton}
+                />
             )}
         </SitePage>
     );
