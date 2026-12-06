@@ -19,6 +19,9 @@ import { eventLd } from '../../seo/schema.mjs';
 import { eventDescription } from '../../seo/site.mjs';
 import { eventDay, eventPlace, eventPriceLabel, eventTime, spotsLeft } from '../lib/eventDisplay';
 
+/** Registration statuses that hold a place (`EventRegistration.HOLDS_A_PLACE`). */
+const HOLDS_A_PLACE = ['pending', 'confirmed', 'checked_in', 'attended'];
+
 /** One titled card in the event's main column. */
 const Block = ({ title, children }: { title: string; children: ReactNode }) => (
     <m.section {...IN_VIEW} variants={fadeUp} className={`${CARD} flex flex-col gap-4 p-6 lg:p-8`}>
@@ -47,9 +50,19 @@ const EventDetail = () => {
     const [dialogOpen, setDialogOpen] = useState(false);
     // The signed-in user's registration for this event: made just now, or
     // found among theirs. Its id is what the "I'm coming" card is made from.
-    const [registration, setRegistration] = useState<{ eventId: string; id: string } | null>(null);
-    const registrationId = registration && registration.eventId === id ? registration.id : null;
-    const registered = registrationId !== null;
+    // Kept with the event and the account it was found for, so it means
+    // nothing once either changes: another event, a log out, another account.
+    const [registration, setRegistration] = useState<
+        { eventId: string; userId: string; id: string; status: string } | null
+    >(null);
+    const current =
+        registration && user && registration.eventId === id && registration.userId === String(user.id)
+            ? registration
+            : null;
+    const registered = current !== null;
+    const waitlisted = current?.status === 'waitlisted';
+    // Only a held place can be announced (`EventRegistration.HOLDS_A_PLACE`).
+    const registrationId = current && !waitlisted ? current.id : null;
     const [cardOpen, setCardOpen] = useState(false);
     // Read once per visit. Registration state should not flip mid-render.
     const [now] = useState(() => Date.now());
@@ -80,9 +93,14 @@ const EventDetail = () => {
             .then(({ data }) => {
                 const list: { id: string; event: string; status: string }[] = Array.isArray(data) ? data : data.results || [];
                 const mine = list.find(
-                    (r) => r.event === id && ['pending', 'confirmed', 'checked_in', 'attended'].includes(r.status),
+                    (r) => r.event === id && [...HOLDS_A_PLACE, 'waitlisted'].includes(r.status),
                 );
-                if (!cancelled && mine) setRegistration({ eventId: id, id: mine.id });
+                if (cancelled) return;
+                // None found clears an earlier answer, as for a registration
+                // cancelled elsewhere since.
+                setRegistration(
+                    mine ? { eventId: id, userId: String(user.id), id: mine.id, status: mine.status } : null,
+                );
             })
             .catch(() => {
                 // Not knowing only hides the card; the page still works.
@@ -95,14 +113,14 @@ const EventDetail = () => {
     const closeDialog = useCallback(() => setDialogOpen(false), []);
     const closeCard = useCallback(() => setCardOpen(false), []);
     const onRegistered = useCallback(
-        (newId: string) => {
+        (made: { id: string; status: string }) => {
             setDialogOpen(false);
-            if (!id) return;
-            setRegistration({ eventId: id, id: newId });
-            // The moment to tell friends is right now.
-            setCardOpen(true);
+            if (!id || !user) return;
+            setRegistration({ eventId: id, userId: String(user.id), id: made.id, status: made.status });
+            // The moment to tell friends is right now, once there is a place to tell them about.
+            if (HOLDS_A_PLACE.includes(made.status)) setCardOpen(true);
         },
-        [id],
+        [id, user],
     );
 
     const openDialog = () => {
@@ -142,7 +160,9 @@ const EventDetail = () => {
         { name: event.title, path: canonicalPath },
     ];
 
-    const status = registered
+    const status = waitlisted
+        ? 'ON THE WAITLIST'
+        : registered
         ? 'YOU ARE REGISTERED'
         : started
           ? new Date(event.end_datetime || event.start_datetime).getTime() < now
@@ -375,7 +395,11 @@ const EventDetail = () => {
                         ) : null}
 
                         <m.div variants={fadeUp}>
-                            {registered ? (
+                            {waitlisted ? (
+                                <p className="rounded-3xl bg-surface-sunken px-5 py-4 text-center text-body-sm text-content-secondary">
+                                    You’re on the waitlist. We’ll email you if a place opens up.
+                                </p>
+                            ) : registered ? (
                                 <div className="flex flex-col gap-3">
                                     <p className="rounded-full bg-pop-green px-5 py-4 text-center text-body-md-strong text-pop-on">
                                         You are registered

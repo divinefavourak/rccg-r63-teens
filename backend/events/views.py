@@ -42,6 +42,7 @@ from .serializers import (
     EventRegistrationCreateSerializer,
     EventRegistrationStatusUpdateSerializer,
     EventRegistrationCheckInSerializer,
+    ComingCardOptionsSerializer,
     EventBulkUploadSerializer,
     EventBulkUploadCreateSerializer,
     RegistrationAuditLogSerializer,
@@ -481,7 +482,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         picture to post to a status or a story (`coming_card.py`).
 
         Takes `phrase` (coming | there), `theme` (green | amber | violet | pink
-        | sky), and `photo_source`: `profile` for the teen's own photo,
+        | sky), `shape` (story, full screen 9:16 | post, 4:5), and `photo_source`: `profile` for the teen's own photo,
         `upload` with a `photo` file for another, or `none` for their initial.
         The uploaded photo is not kept. Answers with the card as a data URL,
         the words to share with it and the event's link.
@@ -502,18 +503,14 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 {'detail': 'Only a registration that holds a place can make a card.'},
                 status=status.HTTP_400_BAD_REQUEST)
 
-        phrase = request.data.get('phrase') or coming_card.DEFAULT_PHRASE
-        theme = request.data.get('theme') or coming_card.DEFAULT_THEME
-        source = request.data.get('photo_source') or 'profile'
-        errors = {}
-        if phrase not in coming_card.PHRASES:
-            errors['phrase'] = [f'Choose one of: {", ".join(coming_card.PHRASES)}.']
-        if theme not in coming_card.THEMES:
-            errors['theme'] = [f'Choose one of: {", ".join(coming_card.THEMES)}.']
-        if source not in ('profile', 'upload', 'none'):
-            errors['photo_source'] = ['Choose one of: profile, upload, none.']
-        if errors:
-            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+        # Through a serializer, so a body that is not an object, or a list
+        # where a word belongs, is a 400 rather than a crash.
+        options = ComingCardOptionsSerializer(data=request.data)
+        options.is_valid(raise_exception=True)
+        phrase = options.validated_data['phrase']
+        theme = options.validated_data['theme']
+        shape = options.validated_data['shape']
+        source = options.validated_data['photo_source']
 
         photo = None
         if source == 'upload':
@@ -531,10 +528,10 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         event = registration.event
         link = share.link(event, request)
         jpeg = coming_card.render(
-            registration, phrase=phrase, theme=theme, photo=photo, link=link)
+            registration, phrase=phrase, theme=theme, shape=shape, photo=photo, link=link)
         return Response({
             'image': coming_card.data_url(jpeg),
-            'filename': coming_card.filename(event),
+            'filename': coming_card.filename(event, shape),
             'share_text': coming_card.share_text(event, phrase, link),
             'share_url': link,
             # The profile was asked for and there was none: the card shows the

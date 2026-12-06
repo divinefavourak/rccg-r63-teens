@@ -11,6 +11,7 @@ from hierarchy.models import HierarchyNode
 from identity.authorization import has_any_permission
 from identity.permissions_registry import Perm
 from . import bedspaces
+from . import coming_card
 from . import share
 from .models import (
     BedAssignment, BulkUpload, Event, EventRegistration, Hostel, RegistrationAuditLog,
@@ -699,6 +700,19 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
             ).exists():
                 raise
             raise serializers.ValidationError({'attendee_email': self.ALREADY_REGISTERED})
+
+
+class ComingCardOptionsSerializer(serializers.Serializer):
+    """The choices for an "I'm coming" card (`coming_card.py`). All optional."""
+
+    phrase = serializers.ChoiceField(
+        choices=list(coming_card.PHRASES), required=False, default=coming_card.DEFAULT_PHRASE)
+    theme = serializers.ChoiceField(
+        choices=list(coming_card.THEMES), required=False, default=coming_card.DEFAULT_THEME)
+    shape = serializers.ChoiceField(
+        choices=list(coming_card.LAYOUTS), required=False, default=coming_card.DEFAULT_SHAPE)
+    photo_source = serializers.ChoiceField(
+        choices=list(coming_card.PHOTO_SOURCES), required=False, default='profile')
 
 
 class EventRegistrationStatusUpdateSerializer(serializers.Serializer):

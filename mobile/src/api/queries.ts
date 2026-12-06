@@ -415,6 +415,7 @@ export function useComingCard() {
       const body = new FormData();
       body.append('phrase', choices.phrase);
       body.append('theme', choices.theme);
+      body.append('shape', choices.shape);
       body.append('photo_source', 'upload');
       // As in useUploadAvatar: Expo's fetch sends an expo-file-system File,
       // and the web picker already holds the browser's own.

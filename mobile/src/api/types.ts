@@ -1043,6 +1043,8 @@ export interface ReceiptInput {
 export type ComingCardPhrase = 'coming' | 'there';
 /** The card's background, one of the app's colour-block colours. */
 export type ComingCardTheme = 'green' | 'amber' | 'violet' | 'pink' | 'sky';
+/** Full screen for a status or story (9:16), or 4:5 for a feed post. */
+export type ComingCardShape = 'story' | 'post';
 /** Whose face goes on it: the teen's own photo, one chosen for the card, or their initial. */
 export type ComingCardPhotoSource = 'profile' | 'upload' | 'none';
 
@@ -1062,6 +1064,7 @@ export interface ComingCardInput {
   registration: string;
   phrase: ComingCardPhrase;
   theme: ComingCardTheme;
+  shape: ComingCardShape;
   photo_source: ComingCardPhotoSource;
   /** Only with `photo_source: 'upload'`. */
   photo?: { uri: string; mimeType?: string; fileName?: string; file?: Blob };

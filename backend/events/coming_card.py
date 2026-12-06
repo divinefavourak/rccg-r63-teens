@@ -10,13 +10,14 @@ Nothing is kept. A photo uploaded for the card is read, drawn and dropped with
 the request; the card goes back in the answer. A teen who wants it again makes
 it again, which takes a moment.
 
-The card is 1080 by 1350 (4:5): the shape Instagram shows whole in the feed,
-and one that sits comfortably in a status or a story.
+It comes in two shapes (`LAYOUTS`): full screen for a status or a story, the
+default, and 4:5 for a post in the Instagram feed.
 """
 import base64
 import io
 import logging
 import unicodedata
+from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -31,7 +32,65 @@ _ASSETS = Path(__file__).resolve().parent / 'assets'
 _FONT = _ASSETS / 'inter-var.woff2'
 _LOGO = _ASSETS / 'faith-tribe-logo.png'
 
-WIDTH, HEIGHT = 1080, 1350
+WIDTH = 1080
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where everything goes on one shape of card. Sizes in pixels."""
+    height: int
+    brand_y: int
+    logo: int
+    brand_size: int
+    headline_y: int
+    headline_max: int
+    diameter: int
+    photo_y: int          # The middle of the photo.
+    initial_size: int
+    name_size: int
+    pill_height: int
+    box: tuple            # Top and bottom of the event panel.
+    title_size: int
+    title_line: int
+    detail_size: int
+    detail_line: int
+    foot_y: int
+    foot_size: int
+    rings: tuple          # (x, y, radius, alpha) of the soft rings behind it all.
+
+    @property
+    def photo_centre(self):
+        return (WIDTH // 2, self.photo_y)
+
+
+# The shapes a teen can choose. The key is what clients send.
+LAYOUTS = {
+    # 1080 by 1920 (9:16): the full screen of a WhatsApp status or an
+    # Instagram story. Both draw their own bars over its top and bottom (the
+    # poster's name above, the reply box below), so everything that matters
+    # sits between about 200 and 1680, and only colour runs to the edges.
+    'story': Layout(
+        height=1920, brand_y=210, logo=84, brand_size=38,
+        headline_y=440, headline_max=150,
+        diameter=600, photo_y=854, initial_size=280,
+        name_size=54, pill_height=92,
+        box=(1300, 1560), title_size=48, title_line=58, detail_size=32, detail_line=44,
+        foot_y=1630, foot_size=34,
+        rings=((980, 260, 380, 46), (40, 1240, 300, 34), (1050, 1080, 140, 40),
+               (180, 1860, 220, 30)),
+    ),
+    # 1080 by 1350 (4:5): the tallest shape Instagram shows whole in the feed.
+    'post': Layout(
+        height=1350, brand_y=64, logo=76, brand_size=34,
+        headline_y=250, headline_max=136,
+        diameter=470, photo_y=589, initial_size=220,
+        name_size=48, pill_height=84,
+        box=(1000, 1232), title_size=44, title_line=54, detail_size=30, detail_line=42,
+        foot_y=1290, foot_size=30,
+        rings=((980, 120, 330, 46), (60, 980, 260, 34), (1040, 900, 120, 40)),
+    ),
+}
+DEFAULT_SHAPE = 'story'
 _MARGIN = 72
 
 # The words at the top of the card. The key is what clients send.
@@ -39,6 +98,12 @@ PHRASES = {
     'coming': 'I’m coming!',
     'there': 'I’ll be there!',
 }
+# How each one opens the caption: "coming to" a camp, but "at" it once there.
+_CAPTIONS = {
+    'coming': 'I’m coming to',
+    'there': 'I’ll be at',
+}
+PHOTO_SOURCES = ('profile', 'upload', 'none')
 DEFAULT_PHRASE = 'coming'
 
 # The app's colour-block cards (`mobile/global.css`, `--pop-*`). Text on every
@@ -180,9 +245,9 @@ def where_label(event):
 
 
 def share_text(event, phrase_key, link):
-    phrase = PHRASES.get(phrase_key, PHRASES[DEFAULT_PHRASE]).rstrip('!')
+    opening = _CAPTIONS.get(phrase_key, _CAPTIONS[DEFAULT_PHRASE])
     when = when_label(event)
-    return f'{phrase} to {event.title}! {when}. Register and come with me: {link}'
+    return f'{opening} {event.title}! {when}. Register and come with me: {link}'
 
 
 # ── Pictures ─────────────────────────────────────────────────────────────────
@@ -225,7 +290,15 @@ def profile_photo(user):
         try:
             with field.open('rb') as handle:
                 image = Image.open(io.BytesIO(handle.read()))
-                return _upright(image)
+            # Opening reads only the header. A small file can still decode to
+            # an enormous picture (a 12000px PNG is a few MB), and a PNG is not
+            # scaled down as it decodes, so the size is checked first, as for
+            # an upload. Too big counts as no photo: the card shows the initial.
+            if image.width * image.height > _MAX_PHOTO_PIXELS:
+                logger.warning('Skipped the photo %s for a coming card: %sx%s is too large',
+                               field.name, image.width, image.height)
+                continue
+            return _upright(image)
         except Exception:
             logger.warning('Could not read the photo %s for a coming card', field.name)
     return None
@@ -272,43 +345,48 @@ def _rounded(image, size, radius):
 
 # ── Drawing ──────────────────────────────────────────────────────────────────
 
-def render(registration, *, phrase=DEFAULT_PHRASE, theme=DEFAULT_THEME, photo=None, link=''):
+def render(registration, *, phrase=DEFAULT_PHRASE, theme=DEFAULT_THEME, shape=DEFAULT_SHAPE,
+           photo=None, link=''):
     """
     The card for `registration`, as JPEG bytes.
 
-    `photo` is an opened picture (`open_upload`, `profile_photo`) or None for
-    the teen's initial on a plain disc. `link` is the event's share link,
-    printed at the foot so a friend can find it from a screenshot.
+    `shape` is a key of `LAYOUTS`. `photo` is an opened picture
+    (`open_upload`, `profile_photo`) or None for the teen's initial on a plain
+    disc. `link` is the event's share link, printed at the foot so a friend
+    can find it from a screenshot.
     """
     event = registration.event
+    layout = LAYOUTS.get(shape, LAYOUTS[DEFAULT_SHAPE])
     background = THEMES.get(theme, THEMES[DEFAULT_THEME])
     headline = PHRASES.get(phrase, PHRASES[DEFAULT_PHRASE])
 
-    card = Image.new('RGB', (WIDTH, HEIGHT), background)
+    card = Image.new('RGB', (WIDTH, layout.height), background)
     draw = ImageDraw.Draw(card, 'RGBA')
 
     # A few soft rings behind everything, so the colour is not one flat sheet.
-    for (cx, cy, r, alpha) in ((980, 120, 330, 46), (60, 980, 260, 34), (1040, 900, 120, 40)):
-        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, alpha))
+    for (rx, ry, r, alpha) in layout.rings:
+        draw.ellipse((rx - r, ry - r, rx + r, ry + r), fill=(255, 255, 255, alpha))
 
     # ── Brand line ──
-    y = 64
+    y, logo_size = layout.brand_y, layout.logo
     try:
-        logo = Image.open(_LOGO).convert('RGBA').resize((76, 76), Image.LANCZOS)
+        logo = Image.open(_LOGO).convert('RGBA').resize((logo_size, logo_size), Image.LANCZOS)
         card.paste(logo, (_MARGIN, y), logo)
-        brand_x = _MARGIN + 76 + 18
+        brand_x = _MARGIN + logo_size + 20
     except Exception:
         brand_x = _MARGIN
-    draw.text((brand_x, y + 38), 'Faith Tribe', font=_font(34, 700), fill=_INK, anchor='lm')
+    draw.text((brand_x, y + logo_size // 2), 'Faith Tribe',
+              font=_font(layout.brand_size, 700), fill=_INK, anchor='lm')
 
     # ── Headline ──
-    size = _fit_size(headline, 900, WIDTH - 2 * _MARGIN, 136, 72)
-    draw.text((WIDTH // 2, 250), headline, font=_font(size, 900), fill=_INK, anchor='mm')
+    size = _fit_size(headline, 900, WIDTH - 2 * _MARGIN, layout.headline_max, 72)
+    draw.text((WIDTH // 2, layout.headline_y), headline, font=_font(size, 900),
+              fill=_INK, anchor='mm')
 
     # ── Photo, as a sticker: an ink disc offset behind it ──
-    diameter = 470
+    diameter = layout.diameter
     ring = 14
-    cx, cy = WIDTH // 2, 340 + diameter // 2 + ring
+    cx, cy = layout.photo_centre
     outer = diameter // 2 + ring
     draw.ellipse((cx - outer + 18, cy - outer + 18, cx + outer + 18, cy + outer + 18), fill=_INK)
     draw.ellipse((cx - outer, cy - outer, cx + outer, cy + outer), fill=_INK)
@@ -317,25 +395,26 @@ def render(registration, *, phrase=DEFAULT_PHRASE, theme=DEFAULT_THEME, photo=No
         card.paste(face, (cx - diameter // 2, cy - diameter // 2), mask)
     else:
         inner = diameter // 2
-        draw.ellipse((cx - inner, cy - inner, cx + inner, cy + inner), fill=THEMES['amber']
-                     if theme != 'amber' else THEMES['violet'])
+        disc = THEMES['amber'] if theme != 'amber' else THEMES['violet']
+        draw.ellipse((cx - inner, cy - inner, cx + inner, cy + inner), fill=disc)
         initial = (first_name(registration)[:1] or '?').upper()
-        draw.text((cx, cy), initial, font=_font(220, 800), fill=_INK, anchor='mm')
+        draw.text((cx, cy), initial, font=_font(layout.initial_size, 800), fill=_INK, anchor='mm')
 
     # ── Name, on a pill across the bottom of the photo ──
     name = first_name(registration)
     if name:
-        name_font = _font(48, 700)
-        name = _ellipsize(name, name_font, 520)
-        pill_w = int(_width(name, name_font)) + 80
-        top = cy + outer - 46
+        name_font = _font(layout.name_size, 700)
+        name = _ellipsize(name, name_font, diameter + 40)
+        pill_w = int(_width(name, name_font)) + 88
+        pill_h = layout.pill_height
+        top = cy + outer - pill_h // 2 - 4
         draw.rounded_rectangle(
-            (cx - pill_w // 2, top, cx + pill_w // 2, top + 84), 42,
+            (cx - pill_w // 2, top, cx + pill_w // 2, top + pill_h), pill_h // 2,
             fill=_WHITE, outline=_INK, width=6)
-        draw.text((cx, top + 42), name, font=name_font, fill=_INK, anchor='mm')
+        draw.text((cx, top + pill_h // 2), name, font=name_font, fill=_INK, anchor='mm')
 
     # ── The event ──
-    box_top, box_bottom = 1000, 1232
+    box_top, box_bottom = layout.box
     draw.rounded_rectangle((_MARGIN - 12, box_top, WIDTH - _MARGIN + 12, box_bottom), 40, fill=_WHITE)
     text_left = _MARGIN + 24
     flier = _flier(event)
@@ -346,29 +425,30 @@ def render(registration, *, phrase=DEFAULT_PHRASE, theme=DEFAULT_THEME, photo=No
         text_left += thumb + 28
     text_width = WIDTH - _MARGIN - 12 - 28 - text_left
 
-    title_font = _font(44, 800)
+    title_font = _font(layout.title_size, 800)
     title_lines = _wrap(_clean(event.title), title_font, text_width, 2)
     details = [line for line in (when_label(event), where_label(event)) if line]
-    detail_font = _font(30, 500)
+    detail_font = _font(layout.detail_size, 500)
     details = [_ellipsize(line, detail_font, text_width) for line in details]
 
-    block = len(title_lines) * 54 + 10 + len(details) * 42
+    gap = 12
+    block = len(title_lines) * layout.title_line + gap + len(details) * layout.detail_line
     ty = box_top + (box_bottom - box_top - block) // 2
     for line in title_lines:
         draw.text((text_left, ty), line, font=title_font, fill=_INK)
-        ty += 54
-    ty += 10
+        ty += layout.title_line
+    ty += gap
     for line in details:
         draw.text((text_left, ty), line, font=detail_font, fill=_INK_SOFT)
-        ty += 42
+        ty += layout.detail_line
 
     # ── Where to find it ──
     if link:
         shown = link.split('://', 1)[-1].rstrip('/')
         if shown.startswith('www.'):
             shown = shown[4:]
-        foot = _font(30, 600)
-        draw.text((WIDTH // 2, 1290), _ellipsize(shown, foot, WIDTH - 2 * _MARGIN),
+        foot = _font(layout.foot_size, 600)
+        draw.text((WIDTH // 2, layout.foot_y), _ellipsize(shown, foot, WIDTH - 2 * _MARGIN),
                   font=foot, fill=_INK, anchor='mm')
 
     out = io.BytesIO()
@@ -380,6 +460,6 @@ def data_url(jpeg):
     return 'data:image/jpeg;base64,' + base64.b64encode(jpeg).decode('ascii')
 
 
-def filename(event):
+def filename(event, shape=DEFAULT_SHAPE):
     stem = (event.slug or 'event')[:60]
-    return f'im-coming-{stem}-{datetime.now():%Y%m%d}.jpg'
+    return f'im-coming-{stem}-{shape}-{datetime.now():%Y%m%d}.jpg'

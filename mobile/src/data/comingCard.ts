@@ -8,6 +8,12 @@ import type { ComingCard } from '../api/types';
 /** What happened when the teen tapped Share, for the line under the button. */
 export type ShareOutcome = 'shared' | 'downloaded' | 'unavailable';
 
+export interface ShareResult {
+  outcome: ShareOutcome;
+  /** Whether the caption made it onto the clipboard. When not, the screen shows it to copy by hand. */
+  copied: boolean;
+}
+
 /**
  * Hand an "I'm coming" card to the phone's share sheet.
  *
@@ -20,9 +26,15 @@ export type ShareOutcome = 'shared' | 'downloaded' | 'unavailable';
  * browser (the web app on an iPhone) it goes to the Web Share sheet where
  * files can be shared, and is downloaded where they cannot, as on a desktop.
  */
-export async function shareComingCard(card: ComingCard): Promise<ShareOutcome> {
-  await Clipboard.setStringAsync(card.share_text).catch(() => {});
+export async function shareComingCard(card: ComingCard): Promise<ShareResult> {
+  const copied = await Clipboard.setStringAsync(card.share_text).then(
+    (ok) => ok !== false,
+    () => false,
+  );
+  return { outcome: await shareImage(card), copied };
+}
 
+async function shareImage(card: ComingCard): Promise<ShareOutcome> {
   if (Platform.OS === 'web') return shareOnWeb(card);
 
   const base64 = card.image.slice(card.image.indexOf(',') + 1);

@@ -5,6 +5,8 @@ import api from '../../api/axios';
 type Phrase = 'coming' | 'there';
 type Theme = 'green' | 'amber' | 'violet' | 'pink' | 'sky';
 type PhotoSource = 'profile' | 'upload' | 'none';
+/** Full screen for a status or story (9:16), or 4:5 for a feed post. */
+type Shape = 'story' | 'post';
 
 /** What the API answers (`backend/events/coming_card.py`). */
 type ComingCard = {
@@ -19,6 +21,11 @@ type ComingCard = {
 const PHRASES: { value: Phrase; label: string }[] = [
     { value: 'coming', label: 'I’m coming!' },
     { value: 'there', label: 'I’ll be there!' },
+];
+
+const SHAPES: { value: Shape; label: string }[] = [
+    { value: 'story', label: 'Status or story' },
+    { value: 'post', label: 'Post' },
 ];
 
 const PHOTOS: { value: PhotoSource; label: string }[] = [
@@ -91,14 +98,20 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
 
     const [phrase, setPhrase] = useState<Phrase>('coming');
     const [theme, setTheme] = useState<Theme>('green');
+    const [shape, setShape] = useState<Shape>('story');
     const [source, setSource] = useState<PhotoSource>('profile');
     const [upload, setUpload] = useState<{ file: File; n: number } | null>(null);
 
     // Which choices the last answer was for. While it is not the current
     // ones, a card is being drawn.
-    const choices = `${phrase}|${theme}|${source}|${source === 'upload' ? (upload?.n ?? 0) : 0}`;
+    const choices = `${phrase}|${theme}|${shape}|${source}|${source === 'upload' ? (upload?.n ?? 0) : 0}`;
     const [answer, setAnswer] = useState<{ choices: string; error: string | null } | null>(null);
-    const [card, setCard] = useState<ComingCard | null>(null);
+    // The last card drawn, and the choices it was drawn for. After a failed
+    // change it stays on screen, faded, but is not what the teen asked for,
+    // so nothing may share or save it.
+    const [drawn, setDrawn] = useState<{ choices: string; card: ComingCard } | null>(null);
+    const card = drawn?.card ?? null;
+    const ready = drawn?.choices === choices;
     const [pickError, setPickError] = useState<string | null>(null);
     const [note, setNote] = useState<{ choices: string; text: string } | null>(null);
     const loading = answer?.choices !== choices;
@@ -110,8 +123,34 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
     }, [onClose]);
 
     useEffect(() => {
+        // Back to whatever opened the dialog when it closes.
+        const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') closeRef.current();
+            if (e.key === 'Escape') {
+                closeRef.current();
+                return;
+            }
+            // Tab goes round the dialog, never out to the page behind it.
+            const panel = panelRef.current;
+            if (e.key !== 'Tab' || !panel) return;
+            const focusable = Array.from(
+                panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]):not(.hidden), [href], [tabindex]:not([tabindex="-1"])'),
+            ).filter((el) => el.offsetParent !== null);
+            if (focusable.length === 0) {
+                e.preventDefault();
+                panel.focus();
+                return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            const active = document.activeElement;
+            if (e.shiftKey && (active === first || active === panel || !panel.contains(active))) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && (active === last || !panel.contains(active))) {
+                e.preventDefault();
+                first.focus();
+            }
         };
         window.addEventListener('keydown', onKey);
         const overflow = document.body.style.overflow;
@@ -120,6 +159,7 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
         return () => {
             window.removeEventListener('keydown', onKey);
             document.body.style.overflow = overflow;
+            opener?.focus();
         };
     }, []);
 
@@ -137,22 +177,23 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
             const body = new FormData();
             body.append('phrase', phrase);
             body.append('theme', theme);
+            body.append('shape', shape);
             body.append('photo_source', 'upload');
             body.append('photo', upload.file, upload.file.name);
             request = api.post<ComingCard>(path, body, { headers: { 'Content-Type': 'multipart/form-data' } });
         } else {
-            request = api.post<ComingCard>(path, { phrase, theme, photo_source: source });
+            request = api.post<ComingCard>(path, { phrase, theme, shape, photo_source: source });
         }
         request
             .then(({ data }) => {
                 if (latest.current !== choices) return;
-                setCard(data);
+                setDrawn({ choices, card: data });
                 setAnswer({ choices, error: null });
             })
             .catch((err) => {
                 if (latest.current === choices) setAnswer({ choices, error: errorMessage(err) });
             });
-    }, [registrationId, choices, phrase, theme, source, upload]);
+    }, [registrationId, choices, phrase, theme, shape, source, upload]);
 
     const onFile = (e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -206,7 +247,7 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
     // WhatsApp drops the words when a picture comes with them. A desktop
     // browser has no sheet that takes files, so the card is saved instead.
     const onShare = async () => {
-        if (!card) return;
+        if (!card || !ready) return;
         const copied = await copyWords(card);
         const picture = await pictureFile(card);
         if (navigator.canShare?.({ files: [picture] })) {
@@ -228,12 +269,12 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
     };
 
     const onCopy = async () => {
-        if (!card) return;
+        if (!card || !ready) return;
         const text = (await copyWords(card)) ? 'Copied. Paste it with your card.' : 'Your browser didn’t let us copy it.';
         setNote({ choices, text });
     };
 
-    const noProfilePhoto = source === 'profile' && card && !card.used_photo && !loading;
+    const noProfilePhoto = source === 'profile' && card && !card.used_photo && ready;
 
     return (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 font-sans text-content-primary antialiased backdrop-blur-sm">
@@ -266,13 +307,18 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
                     </div>
 
                     <div className="grid gap-6 p-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                        {/* The preview, at the card's own 4:5. */}
-                        <div className="relative aspect-[4/5] w-full overflow-hidden rounded-3xl bg-surface-sunken">
+                        {/* The preview, at the card's own shape. A story is held
+                            narrower so the dialog still fits a laptop screen. */}
+                        <div
+                            className={`relative w-full justify-self-center overflow-hidden rounded-3xl bg-surface-sunken ${
+                                shape === 'story' ? 'aspect-[9/16] max-w-[300px]' : 'aspect-[4/5]'
+                            }`}
+                        >
                             {card ? (
                                 <img
                                     src={card.image}
                                     alt={`Your card: ${PHRASES.find((p) => p.value === phrase)?.label} ${eventTitle}`}
-                                    className={`size-full object-cover transition-opacity ${loading ? 'opacity-50' : ''}`}
+                                    className={`size-full object-cover transition-opacity ${ready ? '' : 'opacity-50'}`}
                                 />
                             ) : (
                                 <div aria-busy={loading} className="grid size-full place-items-center p-6 text-center text-body-sm text-content-muted">
@@ -287,6 +333,17 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
                                 <div role="radiogroup" className="flex flex-wrap gap-2">
                                     {PHRASES.map((p) => (
                                         <Choice key={p.value} selected={phrase === p.value} onClick={() => setPhrase(p.value)}>
+                                            {p.label}
+                                        </Choice>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="flex flex-col gap-2">
+                                <Label>Size</Label>
+                                <div role="radiogroup" className="flex flex-wrap gap-2">
+                                    {SHAPES.map((p) => (
+                                        <Choice key={p.value} selected={shape === p.value} onClick={() => setShape(p.value)}>
                                             {p.label}
                                         </Choice>
                                     ))}
@@ -352,7 +409,7 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
                                 <button
                                     type="button"
                                     onClick={onShare}
-                                    disabled={!card || loading}
+                                    disabled={!ready}
                                     className={`inline-flex h-14 w-full items-center justify-center gap-2 rounded-full bg-ink text-body-md-strong text-on-ink disabled:opacity-50 ${FOCUS}`}
                                 >
                                     <Share2 size={18} aria-hidden /> Share my card
@@ -360,8 +417,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
                                 <div className="flex gap-3">
                                     <button
                                         type="button"
-                                        onClick={() => card && download(card)}
-                                        disabled={!card || loading}
+                                        onClick={() => card && ready && download(card)}
+                                        disabled={!ready}
                                         className={`inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full border-[1.5px] border-ink text-body-sm font-semibold disabled:opacity-50 ${FOCUS}`}
                                     >
                                         <Download size={16} aria-hidden /> Save image
@@ -369,7 +426,7 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
                                     <button
                                         type="button"
                                         onClick={onCopy}
-                                        disabled={!card}
+                                        disabled={!ready}
                                         className={`inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full border-[1.5px] border-ink text-body-sm font-semibold disabled:opacity-50 ${FOCUS}`}
                                     >
                                         <Copy size={16} aria-hidden /> Copy caption

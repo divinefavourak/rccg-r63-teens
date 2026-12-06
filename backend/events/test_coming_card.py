@@ -69,7 +69,8 @@ class ComingCardTests(APITestCase):
 
         self.assertEqual(response.status_code, 200, response.data)
         card = decode(response.data['image'])
-        self.assertEqual(card.size, (coming_card.WIDTH, coming_card.HEIGHT))
+        # Full screen for a status or a story, unless a post is asked for.
+        self.assertEqual(card.size, (1080, 1920))
         self.assertEqual(response.data['share_url'], 'https://www.example.com/e/teens-camp')
         self.assertIn('Teens Camp 2026', response.data['share_text'])
         self.assertIn('https://www.example.com/e/teens-camp', response.data['share_text'])
@@ -77,14 +78,26 @@ class ComingCardTests(APITestCase):
         self.assertTrue(response.data['filename'].endswith('.jpg'))
         self.assertFalse(response.data['used_photo'])
 
+    def test_a_post_is_four_by_five(self):
+        response = self.client.post(
+            self.url(), {'shape': 'post', 'photo_source': 'upload', 'photo': photo((10, 20, 230))},
+            format='multipart')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        card = decode(response.data['image']).convert('RGB')
+        self.assertEqual(card.size, (1080, 1350))
+        centre = card.getpixel(coming_card.LAYOUTS['post'].photo_centre)
+        self.assertTrue(all(abs(a - b) < 20 for a, b in zip(centre, (10, 20, 230))), centre)
+        self.assertIn('-post-', response.data['filename'])
+
     def test_the_other_phrase_and_a_colour(self):
         response = self.client.post(
             self.url(), {'phrase': 'there', 'theme': 'pink', 'photo_source': 'none'}, format='json')
 
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertTrue(response.data['share_text'].startswith('I’ll be there to'))
+        self.assertTrue(response.data['share_text'].startswith('I’ll be at Teens Camp 2026!'))
         # The background is the colour asked for (a corner, clear of the rings).
-        corner = decode(response.data['image']).convert('RGB').getpixel((5, HEIGHT_NEAR_BOTTOM))
+        corner = decode(response.data['image']).convert('RGB').getpixel((coming_card.WIDTH - 5, HEIGHT_NEAR_BOTTOM))
         self.assertTrue(all(abs(a - b) < 12 for a, b in zip(corner, coming_card.THEMES['pink'])))
 
     def test_an_uploaded_photo_is_used_and_not_kept(self):
@@ -94,7 +107,7 @@ class ComingCardTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertTrue(response.data['used_photo'])
         # The middle of the photo circle is the uploaded colour.
-        centre = decode(response.data['image']).convert('RGB').getpixel((540, 590))
+        centre = decode(response.data['image']).convert('RGB').getpixel(STORY.photo_centre)
         self.assertTrue(all(abs(a - b) < 20 for a, b in zip(centre, (10, 20, 230))), centre)
         # Nothing was written to storage.
         stored = [p for p in __import__('pathlib').Path(self.media).rglob('*') if p.is_file()]
@@ -108,7 +121,7 @@ class ComingCardTests(APITestCase):
 
         self.assertEqual(response.status_code, 200, response.data)
         self.assertTrue(response.data['used_photo'])
-        centre = decode(response.data['image']).convert('RGB').getpixel((540, 590))
+        centre = decode(response.data['image']).convert('RGB').getpixel(STORY.photo_centre)
         self.assertTrue(all(abs(a - b) < 20 for a, b in zip(centre, (240, 240, 0))), centre)
 
     def test_without_a_profile_photo_the_card_shows_an_initial(self):
@@ -132,10 +145,31 @@ class ComingCardTests(APITestCase):
 
     def test_unknown_choices_are_refused(self):
         response = self.client.post(
-            self.url(), {'phrase': 'maybe', 'theme': 'plaid', 'photo_source': 'x'}, format='json')
+            self.url(), {'phrase': 'maybe', 'theme': 'plaid', 'shape': 'banner', 'photo_source': 'x'},
+            format='json')
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(set(response.data), {'phrase', 'theme', 'photo_source'})
+        self.assertEqual(set(response.data), {'phrase', 'theme', 'shape', 'photo_source'})
+
+    def test_a_body_that_is_not_an_object_is_refused(self):
+        self.assertEqual(self.client.post(self.url(), [], format='json').status_code, 400)
+
+    def test_a_list_where_a_word_belongs_is_refused(self):
+        response = self.client.post(
+            self.url(), {'phrase': ['coming'], 'theme': ['green']}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.data), {'phrase', 'theme'})
+
+    def test_a_profile_photo_too_large_to_decode_is_skipped(self):
+        # A flat PNG: a few KB on disk, 60 million pixels once decoded.
+        TeenProfile.objects.create(
+            user=self.ada, gender='female',
+            avatar=photo((240, 240, 0), size=(10000, 6000), name='huge.png', fmt='PNG'))
+
+        response = self.client.post(self.url(), {'photo_source': 'profile'}, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['used_photo'])
 
     def test_a_registration_made_for_my_email_is_mine_too(self):
         leader = User.objects.create_user(username='leader', email='l@example.com', password='x')
@@ -165,7 +199,8 @@ class ComingCardTests(APITestCase):
         self.assertEqual(response.status_code, 401)
 
 
-HEIGHT_NEAR_BOTTOM = coming_card.HEIGHT - 5
+STORY = coming_card.LAYOUTS['story']
+HEIGHT_NEAR_BOTTOM = STORY.height - 5
 
 
 class WordsTests(APITestCase):

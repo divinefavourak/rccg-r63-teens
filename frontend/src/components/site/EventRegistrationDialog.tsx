@@ -73,8 +73,8 @@ type Props = {
     event: Event;
     prefill: Prefill;
     onClose: () => void;
-    /** Called with the new registration's id, for the "I'm coming" card. */
-    onRegistered: (registrationId: string) => void;
+    /** Called with the new registration, for the "I'm coming" card. */
+    onRegistered: (registration: { id: string; status: string }) => void;
 };
 
 const Field = ({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) => (
@@ -152,12 +152,17 @@ const EventRegistrationDialog = ({ event, prefill, onClose, onRegistered }: Prop
         }
         setSubmitting(true);
         try {
-            const { data } = await api.post<{ id: string }>(`/events/events/${event.id}/register/`, {
+            const { data } = await api.post<{ id: string; status: string }>(`/events/events/${event.id}/register/`, {
                 ...form,
                 attendee_age: Number(form.attendee_age),
             });
-            toast.success('Registered. A confirmation is on its way to your email.');
-            onRegistered(data.id);
+            // A full event with a waitlist takes the registration, but holds no place yet.
+            if (data.status === 'waitlisted') {
+                toast.success('You’re on the waitlist. We’ll email you if a place opens up.');
+            } else {
+                toast.success('Registered. A confirmation is on its way to your email.');
+            }
+            onRegistered(data);
         } catch (error: unknown) {
             const detail = (error as { response?: { data?: unknown } })?.response?.data;
             const msg = detail

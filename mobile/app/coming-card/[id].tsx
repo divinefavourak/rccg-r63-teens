@@ -11,10 +11,11 @@ import type {
   ComingCardInput,
   ComingCardPhotoSource,
   ComingCardPhrase,
+  ComingCardShape,
   ComingCardTheme,
 } from '../../src/api/types';
 import { Icon } from '../../src/components/Icon';
-import { shareComingCard, type ShareOutcome } from '../../src/data/comingCard';
+import { shareComingCard, type ShareResult } from '../../src/data/comingCard';
 import { useAuth } from '../../src/state/auth';
 import { Button } from '../../src/ui/Button';
 import { ChipRow } from '../../src/ui/inputs';
@@ -25,6 +26,14 @@ const PHRASES: { value: ComingCardPhrase; label: string }[] = [
   { value: 'coming', label: 'I’m coming!' },
   { value: 'there', label: 'I’ll be there!' },
 ];
+
+const SHAPES: { value: ComingCardShape; label: string }[] = [
+  { value: 'story', label: 'Status or story' },
+  { value: 'post', label: 'Post' },
+];
+
+/** Width over height of each shape, for the preview. */
+const ASPECT: Record<ComingCardShape, number> = { story: 9 / 16, post: 4 / 5 };
 
 const PHOTOS: { value: ComingCardPhotoSource; label: string }[] = [
   { value: 'profile', label: 'My profile photo' },
@@ -67,15 +76,27 @@ export default function ComingCardScreen() {
 
   const [phrase, setPhrase] = useState<ComingCardPhrase>('coming');
   const [theme, setTheme] = useState<ComingCardTheme>('green');
+  const [shape, setShape] = useState<ComingCardShape>('story');
   const [source, setSource] = useState<ComingCardPhotoSource>('profile');
   const [picked, setPicked] = useState<Picked | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
 
   const draw = useComingCard();
   const { mutate } = draw;
-  const [card, setCard] = useState<ComingCard | null>(null);
-  const [outcome, setOutcome] = useState<ShareOutcome | null>(null);
+  const [result, setResult] = useState<ShareResult | null>(null);
   const [sharing, setSharing] = useState(false);
+  /** Bumped by Try again, to ask for the same card once more. */
+  const [attempt, setAttempt] = useState(0);
+  /** Bumped with each photo chosen, so a new one counts as a new choice. */
+  const [pickedCount, setPickedCount] = useState(0);
+
+  // The choices as one value. The last card drawn is kept with the choices it
+  // was drawn for: after a failed change it stays on screen, faded, but it is
+  // not what the teen asked for, so it cannot be shared.
+  const choices = `${phrase}|${theme}|${shape}|${source}|${source === 'upload' ? pickedCount : 0}`;
+  const [drawn, setDrawn] = useState<{ choices: string; card: ComingCard } | null>(null);
+  const card = drawn?.card ?? null;
+  const ready = drawn?.choices === choices && !draw.isPending;
 
   // Only the newest answer counts: tapping through the colours sends several
   // requests, and they need not come back in order.
@@ -84,18 +105,24 @@ export default function ComingCardScreen() {
     if (!ticket) return;
     if (source === 'upload' && !picked) return;
     const ask = ++latest.current;
-    setOutcome(null);
+    setResult(null);
     mutate(
       {
         registration: ticket.id,
         phrase,
         theme,
+        shape,
         photo_source: source,
         photo: source === 'upload' ? (picked ?? undefined) : undefined,
       },
-      { onSuccess: (answer) => ask === latest.current && setCard(answer) },
+      {
+        onSuccess: (answer) => {
+          if (ask === latest.current) setDrawn({ choices, card: answer });
+        },
+      },
     );
-  }, [ticket, phrase, theme, source, picked, mutate]);
+    // `attempt` is here only so Try again asks once more.
+  }, [ticket, phrase, theme, shape, source, picked, choices, attempt, mutate]);
 
   const pickPhoto = useCallback(async () => {
     setPickError(null);
@@ -123,6 +150,7 @@ export default function ComingCardScreen() {
       fileName: asset.fileName ?? undefined,
       file: asset.file,
     });
+    setPickedCount((n) => n + 1);
     setSource('upload');
   }, []);
 
@@ -139,16 +167,16 @@ export default function ComingCardScreen() {
   );
 
   const onShare = useCallback(async () => {
-    if (!card) return;
+    if (!card || !ready) return;
     setSharing(true);
     try {
-      setOutcome(await shareComingCard(card));
+      setResult(await shareComingCard(card));
     } catch {
-      setOutcome('unavailable');
+      setResult({ outcome: 'unavailable', copied: false });
     } finally {
       setSharing(false);
     }
-  }, [card]);
+  }, [card, ready]);
 
   const back = useCallback(
     () => (router.canGoBack() ? router.back() : router.replace({ pathname: '/ticket/[id]', params: { id } })),
@@ -167,15 +195,25 @@ export default function ComingCardScreen() {
   }
 
   if (!ticket) {
+    // A failed load is not a missing ticket: offer to try again, as the ticket screen does.
+    const unloaded = !isGuest && mine.isError;
     return (
       <View className="flex-1 bg-surf-base">
         <BackHeader title="Tell your friends" onBack={back} />
         <View className="flex-1 justify-center">
           <EmptyState
             drawing="sitting"
-            message={isGuest ? 'Log in to make your card.' : 'That ticket is not on this account.'}
-            actionLabel={isGuest ? 'Log in' : 'See events'}
-            onAction={() => (isGuest ? router.push('/log-in') : router.replace('/tribe'))}
+            message={
+              isGuest
+                ? 'Log in to make your card.'
+                : unloaded
+                  ? 'We couldn’t load your ticket. Check your connection, then try again.'
+                  : 'That ticket is not on this account.'
+            }
+            actionLabel={isGuest ? 'Log in' : unloaded ? 'Try again' : 'See events'}
+            onAction={() =>
+              isGuest ? router.push('/log-in') : unloaded ? mine.refetch() : router.replace('/tribe')
+            }
           />
         </View>
       </View>
@@ -183,7 +221,15 @@ export default function ComingCardScreen() {
   }
 
   const failed = draw.isError && !draw.isPending;
-  const noProfilePhoto = source === 'profile' && card && !card.used_photo && !draw.isPending;
+  const noProfilePhoto = source === 'profile' && card && !card.used_photo && ready;
+  const retry = (
+    <Button
+      label="Try again"
+      variant="secondary"
+      onPress={() => setAttempt((n) => n + 1)}
+      className="h-12 self-center px-6"
+    />
+  );
 
   return (
     <View className="flex-1 bg-surf-base">
@@ -206,14 +252,18 @@ export default function ComingCardScreen() {
           </Text>
         </View>
 
-        {/* The preview, at the card's own 4:5. */}
-        <View className="w-full overflow-hidden rounded-3xl bg-surf-sunken" style={{ aspectRatio: 4 / 5 }}>
+        {/* The preview, at the card's own shape. A story is held to a phone's
+            width so the whole of it fits on screen with the choices below. */}
+        <View
+          className="w-full self-center overflow-hidden rounded-3xl bg-surf-sunken"
+          style={{ aspectRatio: ASPECT[shape], maxWidth: shape === 'story' ? 300 : undefined }}
+        >
           {card ? (
             <Image
               source={card.image}
               contentFit="cover"
               accessibilityLabel={`Your card: ${PHRASES.find((p) => p.value === phrase)?.label} ${ticket.event_detail?.title ?? ''}`}
-              style={{ width: '100%', height: '100%', opacity: draw.isPending ? 0.55 : 1 }}
+              style={{ width: '100%', height: '100%', opacity: ready ? 1 : 0.55 }}
               transition={150}
             />
           ) : failed ? null : (
@@ -226,19 +276,29 @@ export default function ComingCardScreen() {
               <Text className="text-center font-ui text-[15px] leading-6 text-ink-2">
                 {draw.error instanceof Error ? draw.error.message : 'We couldn’t make your card.'}
               </Text>
+              {retry}
             </View>
           )}
         </View>
 
         {failed && card && (
-          <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
-            {draw.error instanceof Error ? draw.error.message : 'That change did not go through. Try again.'}
-          </Text>
+          <View className="gap-2">
+            <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
+              {draw.error instanceof Error ? draw.error.message : 'That change did not go through.'} The
+              faded card is your last one, not this change.
+            </Text>
+            {retry}
+          </View>
         )}
 
         <View className="gap-2">
           <Text className="font-ui-sb text-[14px] leading-5 text-ink-2">What it says</Text>
           <ChipRow wrap options={PHRASES} value={phrase} onChange={setPhrase} />
+        </View>
+
+        <View className="gap-2">
+          <Text className="font-ui-sb text-[14px] leading-5 text-ink-2">Size</Text>
+          <ChipRow wrap options={SHAPES} value={shape} onChange={setShape} />
         </View>
 
         <View className="gap-2">
@@ -291,23 +351,33 @@ export default function ComingCardScreen() {
       </ScrollView>
 
       <View className="gap-2 px-5 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 16) }}>
-        {!!outcome && (
-          <Text
-            accessibilityLiveRegion="polite"
-            className="text-center font-ui text-[14px] leading-5 text-ink-2"
-          >
-            {outcome === 'downloaded'
-              ? 'Card saved. The words and link are copied: paste them when you post it.'
-              : outcome === 'unavailable'
-                ? 'Sharing isn’t available here. The words and link are copied.'
-                : 'The words and link are copied too: paste them as your caption.'}
-          </Text>
+        {!!result && (
+          <View className="gap-1">
+            <Text
+              accessibilityLiveRegion="polite"
+              className="text-center font-ui text-[14px] leading-5 text-ink-2"
+            >
+              {result.outcome === 'downloaded'
+                ? 'Card saved.'
+                : result.outcome === 'unavailable'
+                  ? 'Sharing isn’t available here.'
+                  : 'Card ready to post.'}{' '}
+              {result.copied
+                ? 'The words and link are copied: paste them as your caption.'
+                : 'We couldn’t copy the caption, so here it is to copy:'}
+            </Text>
+            {!result.copied && (
+              <Text selectable className="text-center font-ui-md text-[14px] leading-5 text-ink-1">
+                {card?.share_text}
+              </Text>
+            )}
+          </View>
         )}
         <Button
           label="Share my card"
           icon={<Icon name="shareUp" size={20} color={tokens.onInk} />}
           onPress={onShare}
-          disabled={!card || draw.isPending}
+          disabled={!ready}
           loading={sharing}
           className="w-full"
         />
