@@ -22,7 +22,7 @@ from urllib.parse import quote, urlencode
 
 from django.conf import settings
 from django.core.cache import cache
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.views import View
 from rest_framework.throttling import SimpleRateThrottle
@@ -167,6 +167,12 @@ class _Passage:
         )
 
 
+def _site_card_url():
+    """The site-wide preview card (frontend/public/og-image.jpg)."""
+    base = (settings.FRONTEND_URL or 'https://www.thefaithtribe.live').rstrip('/')
+    return f'{base}/og-image.jpg?v=2'
+
+
 def _web_url(query):
     return f'{settings.WEB_APP_URL}/bible' + (f'?{query}' if query else '')
 
@@ -243,6 +249,10 @@ class VerseShareCardView(View):
                     passage.translation.code,
                     payload['attribution'] if payload['attribution_required'] else '',
                 )
+            except share_card.NoticeTooLong:
+                # Never a card that cuts a licence's notice: the site's own card
+                # instead. The page itself still prints the notice whole.
+                return HttpResponseRedirect(_site_card_url())
             except Exception:
                 logger.exception('Could not draw the share card for %s', key)
                 raise Http404

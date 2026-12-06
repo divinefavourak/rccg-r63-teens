@@ -166,3 +166,52 @@ class VerseShareLimitTests(TestCase):
             codes = {self.client.get(url, {'verse': 1, 't': 'WEB'}).status_code for _ in range(4)}
 
         self.assertEqual(codes, {200})
+
+
+class VerseCardNoticeTooLongTests(TestCase):
+    """A notice too long to show whole means no verse card, never a clipped one."""
+
+    NOTICE = ' '.join(['Used by permission of the publisher, all rights reserved.'] * 80)
+
+    def test_the_card_is_not_drawn(self):
+        from bible import share_card
+
+        with self.assertRaises(share_card.NoticeTooLong):
+            share_card.render('Jesus wept.', 'John 11:35', 'XYZ', self.NOTICE)
+
+    def test_every_notice_that_is_drawn_lies_inside_the_image(self):
+        """The longest notice the card accepts still starts below the verse and ends above the edge."""
+        from PIL import Image, ImageDraw
+
+        from bible import share_card
+
+        draw = ImageDraw.Draw(Image.new('RGB', (share_card.WIDTH, share_card.HEIGHT)))
+        words = 'Used by permission of the publisher, all rights reserved.'
+        for repeat in range(1, 81):
+            notice = ' '.join([words] * repeat)
+            try:
+                share_card.render('Jesus wept.', 'John 11:35', 'XYZ', notice)
+            except share_card.NoticeTooLong:
+                break
+            _, step, lines = share_card.fit_note(draw, notice)
+            bottom = share_card.HEIGHT - share_card.PAD + 8 - len(lines) * step
+            self.assertLessEqual(bottom + 4 + len(lines) * step, share_card.HEIGHT)
+            self.assertGreaterEqual(bottom - 64 - (share_card.PAD + 74), share_card.MIN_VERSE_BOX)
+        else:
+            self.fail('No notice was ever too long')
+
+    @override_settings(FRONTEND_URL='https://www.thefaithtribe.live')
+    def test_the_card_address_sends_preview_fetchers_to_the_site_card(self):
+        from unittest import mock
+
+        from bible import share_card
+
+        cache.clear()
+        import_web()
+        with mock.patch('bible.share_views.share_card.render',
+                        side_effect=share_card.NoticeTooLong('long')):
+            response = self.client.get(
+                reverse('bible-share-card', args=['John', 1]), {'verse': 1, 't': 'WEB'})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response['Location'], 'https://www.thefaithtribe.live/og-image.jpg?v=2')

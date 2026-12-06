@@ -36,6 +36,14 @@ LOGO = ASSETS / 'faith-tribe-logo.png'
 VERSE_SIZES = (84, 76, 68, 64, 58, 52, 46, 42, 38, 34, 31, 28)
 VERSE_LINE = 1.32
 
+# The least room the verse may be left: two lines at the smallest size.
+MIN_VERSE_BOX = 2 * round(28 * 1.32)
+
+
+class NoticeTooLong(ValueError):
+    """The copyright line cannot be shown whole on the card, so no card is drawn."""
+
+
 # The copyright line: (font size, line step), the smaller for a longer notice.
 NOTE_SIZES = ((17, 24), (15, 21), (13, 18))
 
@@ -133,6 +141,10 @@ def render(text, reference, translation_code, copyright_line=''):
     # The verse, filling the space between.
     top = PAD + 74
     box_bottom = bottom - 64
+    if box_bottom - top < MIN_VERSE_BOX:
+        # A card that clips a licence's notice must not be drawn at all. The
+        # notice is a free-text field, so this is reachable in principle.
+        raise NoticeTooLong(f'{len(note_lines)} lines of notice leave no room for the verse')
     font, step, lines = _fit_verse(draw, text, WIDTH - 2 * PAD, box_bottom - top)
     y = top + (box_bottom - top - len(lines) * step) // 2
     for line in lines:
