@@ -160,6 +160,12 @@ def sample_contexts():
         'payment_reminder': ticket_base,
         'welcome_email': ticket_base,
         'final_instructions': {**ticket_base, 'event_location': 'Redemption City'},
+        'deploy_check': {
+            'sender_label': 'Junior Church', 'environment': 'Production',
+            'from_email': 'RCCG Junior Church <rccgjuniorchurch@thefaithtribe.live>',
+            'release': 'a1b2c3d', 'mail_host': 'smtp-relay.brevo.com:587',
+            'sent_at': datetime(2026, 12, 6, 8, 39, tzinfo=dt_timezone.utc),
+        },
     }
 
 

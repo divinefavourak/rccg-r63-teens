@@ -1,0 +1,56 @@
+{% extends "emails/_base.html" %}
+{% comment %}
+The email test_email_deploy sends at the end of every deploy (release.sh),
+one per sender it tests. If it lands, the new build can send mail.
+{% endcomment %}
+{% block title %}Deploy check: email is live{% endblock %}
+{% block preheader %}A new build of the Faith Tribe API is live and can send mail. Sent from the {{ sender_label }} address.{% endblock %}
+{% block accent %}#7DDBA3{% endblock %}
+{% block eyebrow %}Deploy check{% endblock %}
+{% block heading %}We&rsquo;re live, and the mail gets through&nbsp;🚀{% endblock %}
+{% block lead %}A fresh build of the Faith Tribe API just rolled out on the {{ environment }} server. If you&rsquo;re reading this, it can send email.{% endblock %}
+
+{% block hero_after %}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:22px;">
+  <tr>
+    <td bgcolor="#1C1916" style="border-radius:999px;padding:8px 14px;font-size:13px;line-height:16px;font-weight:700;color:#FDFAF5;">
+      <span style="color:#7DDBA3;">&#9679;</span>&nbsp; All systems go
+    </td>
+    <td style="width:8px;">&nbsp;</td>
+    <td bgcolor="#FDFAF5" style="border-radius:999px;padding:8px 14px;font-size:13px;line-height:16px;font-weight:700;color:#1C1916;">
+      {{ sent_at|date:"D j M, g:i A" }}
+    </td>
+  </tr>
+</table>
+{% endblock %}
+
+{% block content %}
+<p style="margin:0;">This is the check that runs after every deploy. Nothing to do here: it&rsquo;s just the server saying hello so you know OTPs, tickets and devotionals will reach people.</p>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
+  <tr>
+    <td bgcolor="#F3EDE4" style="border-radius:16px;padding:6px 20px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        {% include "emails/_row.html" with label="Sent as" value=sender_label first=True %}
+        {% include "emails/_row.html" with label="From" value=from_email %}
+        {% include "emails/_row.html" with label="Server" value=environment %}
+        {% include "emails/_row.html" with label="Build" value=release mono=True %}
+        {% include "emails/_row.html" with label="Mail relay" value=mail_host mono=True %}
+      </table>
+    </td>
+  </tr>
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
+  <tr>
+    <td bgcolor="#FFF3D1" style="border-radius:16px;padding:16px 20px;font-size:14px;line-height:22px;color:#1C1916;">
+      <strong>Didn&rsquo;t get one from every sender?</strong> The deploy log on the server says which one failed and why.
+    </td>
+  </tr>
+</table>
+
+<p style="margin:24px 0 0;font-family:Lora,Georgia,'Times New Roman',serif;font-style:italic;font-size:17px;line-height:26px;color:#1C1916;">&ldquo;Let all things be done decently and in order.&rdquo;</p>
+<p style="margin:4px 0 0;font-size:13px;line-height:20px;color:#6F6862;">1 Corinthians 14:40</p>
+{% endblock %}
+
+{% block footer_note %}Sent automatically by the deploy on the VPS. Replies are not read.{% endblock %}

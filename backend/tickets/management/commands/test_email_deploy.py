@@ -1,11 +1,18 @@
 """
-Post-deployment email test command for Render
-Runs automatically after deployment to verify email configuration
+Post-deployment email test.
+
+release.sh runs it on the VPS after every deploy: it sends a branded check
+email (templates/emails/deploy_check.html) from each sender it tests, so a
+broken mail setup shows up straight away rather than at the next OTP.
 """
 import os
 from django.core.management.base import BaseCommand
 from django.core.mail import send_mail
 from django.conf import settings
+from django.template.loader import render_to_string
+from django.utils import timezone
+
+from utils.email_text import html_to_text
 
 # Try to import sender utilities, fall back if not available
 try:
@@ -59,6 +66,11 @@ class Command(BaseCommand):
             settings.DEFAULT_FROM_EMAIL
         )
         quiet = options['quiet']
+        environment = (
+            os.environ.get('SENTRY_ENVIRONMENT')
+            or ('development' if settings.DEBUG else 'production')
+        ).title()
+        release = (os.environ.get('SENTRY_RELEASE') or 'local build')[:12]
         
         if not quiet:
             self.stdout.write(self.style.NOTICE('=' * 50))
@@ -85,28 +97,24 @@ class Command(BaseCommand):
                     self.stdout.write(f'\nTesting sender: {sender_key}')
                     self.stdout.write(f'  From: {from_email}')
                 
+                context = {
+                    'sender_label': sender_key.replace('_', ' ').title(),
+                    'from_email': from_email,
+                    'environment': environment,
+                    'release': release,
+                    'mail_host': f'{settings.EMAIL_HOST}:{settings.EMAIL_PORT}',
+                    'sent_at': timezone.now(),
+                }
+                html = render_to_string('emails/deploy_check.html', context)
                 result = send_mail(
-                    subject=f'[Render Deploy] Email Test - {sender_key}',
-                    message=f'Email test successful for sender: {sender_key}',
+                    subject=f'🚀 Faith Tribe is live: email check ({context["sender_label"]})',
+                    message=html_to_text(html),
                     from_email=from_email,
                     recipient_list=[recipient],
-                    html_message=f'''
-                    <html>
-                    <body style="font-family: Arial, sans-serif; padding: 20px;">
-                        <h2 style="color: #2E7D32;">✅ Render Deployment Email Test</h2>
-                        <p><strong>Sender:</strong> {sender_key}</p>
-                        <p><strong>From:</strong> {from_email}</p>
-                        <p>Email configuration is working correctly after deployment.</p>
-                        <p style="color: #666; font-size: 12px;">
-                            Environment: {os.environ.get('RENDER', 'local')}<br>
-                            Host: {settings.EMAIL_HOST}:{settings.EMAIL_PORT}
-                        </p>
-                    </body>
-                    </html>
-                    ''',
+                    html_message=html,
                     fail_silently=False,
                 )
-                
+
                 if result:
                     if not quiet:
                         self.stdout.write(self.style.SUCCESS(f'  ✅ SUCCESS'))
@@ -125,5 +133,5 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS('All email tests passed!'))
         else:
             self.stdout.write(self.style.ERROR('Some email tests failed!'))
-            # Exit with error code so Render knows something failed
+            # A non-zero exit marks the check as failed in the deploy log.
             raise SystemExit(1)
