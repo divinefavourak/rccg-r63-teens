@@ -65,9 +65,16 @@ class PassageVerseSerializer(serializers.Serializer):
     # False for a licensed verse the base text has no row for: it cannot be
     # bookmarked or highlighted, so the reader does not offer to.
     can_mark = serializers.SerializerMethodField()
+    # The last verse of a joined block (The Message prints "1-3" as one), so
+    # the reader labels it 1-3 and counts the chapter's verses, not its blocks.
+    # The verse's own number for a single verse.
+    last = serializers.SerializerMethodField()
 
     def get_can_mark(self, obj):
         return getattr(obj, 'can_mark', True)
+
+    def get_last(self, obj):
+        return max(obj.number, getattr(obj, 'last', 0) or 0)
 
 
 class BibleChapterSerializer(serializers.ModelSerializer):
