@@ -53,7 +53,7 @@ class SharePayloadTests(TestCase):
         self.assertEqual(
             payload['share_text'],
             '"There was a man of the Pharisees named Nicodemus." — John 1:1 (WEB), '
-            'via Faith Tribe\nhttps://faithtribe.app/bible/John/1?verse=1',
+            'via Faith Tribe\nhttps://faithtribe.app/bible/John/1?verse=1&t=WEB',
         )
 
     def test_copy_text_omits_the_link(self):
@@ -97,7 +97,7 @@ class SharePayloadTests(TestCase):
         payload = sharing.share_payload(self.translation, 'John', 1, 1)
 
         self.assertEqual(payload['deep_link'],
-                         'https://faithtribe.app/bible/John/1?verse=1')
+                         'https://faithtribe.app/bible/John/1?verse=1&t=WEB')
 
     def test_sharing_an_unimported_passage_is_an_error_not_an_empty_card(self):
         with self.assertRaises(LookupError):

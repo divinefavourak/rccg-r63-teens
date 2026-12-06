@@ -95,7 +95,10 @@ export function shareWords(
 ): string {
   // A joined block (The Message's 1-3) links to its whole range.
   const end = quoted.end && quoted.end > quoted.verse ? `&end=${quoted.end}` : '';
-  const link = `${SITE}/bible/${quoted.book}/${quoted.chapter}?verse=${quoted.verse}${end}`;
+  // `t` is the translation the words are in, so the link's preview (the verse
+  // card, backend bible/share_views.py) shows these words, not the default's.
+  const translation = quoted.code ? `&t=${encodeURIComponent(quoted.code)}` : '';
+  const link = `${SITE}/bible/${quoted.book}/${quoted.chapter}?verse=${quoted.verse}${end}${translation}`;
   // The licence goes after the link, so copyWords is called without it here.
   let words = `${copyWords(quoted)}, via Faith Tribe\n${link}`;
   if (licence?.attribution_required && licence.copyright_notice) {

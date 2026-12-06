@@ -1,274 +1,214 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import {
-    FaCheckCircle,
-    FaExclamationTriangle,
-    FaClock,
-    FaTimesCircle,
-    FaTicketAlt,
-    FaUpload
-} from 'react-icons/fa';
-import Navbar from '../components/Navbar';
-import Footer from '../components/Footer';
-import { ticketService } from '../services/ticketService';
+import { Link } from 'react-router-dom';
+import { m } from 'framer-motion';
+import api from '../api/axios';
+import Seo from '../components/Seo';
+import SitePage, { CARD, PROSE_LINK, Section } from '../components/site/SitePage';
+import PageHeader from '../components/site/PageHeader';
+import { EmptyState, SkeletonGrid } from '../components/site/ContentBlocks';
+import { fadeUp, stagger } from '../components/site/motion';
+import { OBJECTS } from '../assets/site';
+import { useAuthContext } from '../context/AuthContext';
+import { eventDay, eventTime } from '../lib/eventDisplay';
 
-type TicketStatus = 'not_found' | 'pending' | 'approved' | 'rejected' | 'payment_pending';
+/**
+ * "Look up a ticket" from the events page.
+ *
+ * This page used to ask the legacy Ticket table for a `?ticket_id=` that no
+ * link ever supplied, so every visitor was told "Registration not found" with
+ * a blank ID. Registrations now belong to the account that made them, so the
+ * lookup is that account's own list: sign in, see each ticket, open it.
+ */
+
+type Registration = {
+    id: string;
+    registration_id: string;
+    event: string;
+    event_title?: string;
+    attendee_name: string;
+    status: string;
+    payment_status?: string;
+    event_detail?: {
+        title?: string;
+        start_datetime?: string;
+        venue?: string;
+        city?: string;
+    };
+};
+
+const STATUS: Record<string, { label: string; tone: string; note?: string }> = {
+    pending: {
+        label: 'Awaiting confirmation',
+        tone: 'bg-pop-amber text-pop-on',
+        note: 'Confirmation can take a few minutes after a payment, longer for a bank transfer the organisers check by hand.',
+    },
+    confirmed: { label: 'Confirmed', tone: 'bg-pop-green text-pop-on' },
+    checked_in: { label: 'Attended', tone: 'bg-pop-violet text-pop-on' },
+    waitlisted: {
+        label: 'Waitlisted',
+        tone: 'bg-surface-base text-content-secondary',
+        note: 'The event is full. The organisers will tell you if a place opens up for you.',
+    },
+    cancelled: { label: 'Cancelled', tone: 'bg-surface-base text-content-secondary' },
+    no_show: { label: 'Did not attend', tone: 'bg-surface-base text-content-secondary' },
+};
+
+// A seat a coordinator bought in a group is claimed with its code in the app
+// (mobile/app/ticket/claim.tsx); the website has no claim form.
+const CLAIM_URL = 'https://app.thefaithtribe.live/ticket/claim';
+
+const BUTTON =
+    'inline-flex h-12 items-center justify-center rounded-full bg-ink px-6 text-body-md-strong text-on-ink ' +
+    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
+
+const TicketCard = ({ reg }: { reg: Registration }) => {
+    const status = STATUS[reg.status] ?? { label: reg.status, tone: 'bg-surface-base text-content-secondary' };
+    const ed = reg.event_detail;
+    const when = ed?.start_datetime ? `${eventDay(ed.start_datetime, 'long')} · ${eventTime(ed.start_datetime)}` : '';
+    const where = ed?.venue ? `${ed.venue}${ed.city ? `, ${ed.city}` : ''}` : '';
+    const usable = reg.status !== 'cancelled';
+
+    return (
+        <m.li variants={fadeUp} className={`${CARD} flex flex-col gap-4 p-6`}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <h3 className="text-title-md">{ed?.title ?? reg.event_title ?? 'Event'}</h3>
+                    <p className="mt-1 text-body-md text-content-secondary">{reg.attendee_name}</p>
+                </div>
+                <span className={`rounded-full px-3 py-1 text-label-sm ${status.tone}`}>{status.label}</span>
+            </div>
+
+            {(when || where) && (
+                <ul className="flex flex-col gap-1 text-body-sm text-content-secondary">
+                    {when && <li>{when}</li>}
+                    {where && <li>{where}</li>}
+                </ul>
+            )}
+
+            {status.note && <p className="text-body-sm text-content-secondary">{status.note}</p>}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-sunken pt-4">
+                <p className="text-body-sm text-content-secondary">
+                    Ticket <span className="font-mono text-content-primary">{reg.registration_id}</span>
+                </p>
+                <div className="flex items-center gap-4">
+                    <Link to={`/events/${reg.event}`} className={`${PROSE_LINK} text-body-sm`}>
+                        Event
+                    </Link>
+                    {usable && (
+                        <Link to="/ticket-preview" state={{ registration: reg }} className={BUTTON}>
+                            Open ticket
+                        </Link>
+                    )}
+                </div>
+            </div>
+        </m.li>
+    );
+};
 
 const CheckTicketStatus = () => {
-    const navigate = useNavigate();
-    const [searchParams] = useSearchParams();
-    const ticketId = searchParams.get('ticket_id') || '';
-
-    const [loading, setLoading] = useState(true);
-    const [ticketStatus, setTicketStatus] = useState<TicketStatus>('not_found');
-    const [ticketData, setTicketData] = useState<any>(null);
+    const { user, isLoading: authLoading } = useAuthContext();
+    const [registrations, setRegistrations] = useState<Registration[] | null>(null);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
-        const checkTicket = async () => {
-            if (!ticketId) {
-                setLoading(false);
-                return;
-            }
-
-            try {
-                const ticket = await ticketService.verifyTicket(ticketId);
-
-                if (!ticket) {
-                    setTicketStatus('not_found');
-                } else {
-                    setTicketData(ticket);
-
-                    // Determine status based on ticket data
-                    if (ticket.status === 'approved') {
-                        setTicketStatus('approved');
-                    } else if (ticket.status === 'rejected') {
-                        setTicketStatus('rejected');
-                    } else if (ticket.payment_status === 'unpaid' || ticket.payment_status === 'verification_pending') {
-                        setTicketStatus('payment_pending');
-                    } else {
-                        setTicketStatus('pending');
-                    }
-                }
-            } catch (error) {
-                console.error('Error checking ticket:', error);
-                setTicketStatus('not_found');
-            } finally {
-                setLoading(false);
-            }
+        if (!user) return;
+        let live = true;
+        api.get('/events/registrations/mine/')
+            .then(({ data }) => {
+                if (!live) return;
+                setRegistrations(Array.isArray(data) ? data : (data.results ?? []));
+                setFailed(false);
+            })
+            .catch(() => {
+                if (live) setFailed(true);
+            });
+        return () => {
+            live = false;
         };
+    }, [user, attempt]);
 
-        checkTicket();
-    }, [ticketId]);
+    const retry = () => {
+        setFailed(false);
+        setRegistrations(null);
+        setAttempt((n) => n + 1);
+    };
 
-    // Auto-redirect to preview if ticket is approved
-    useEffect(() => {
-        if (ticketStatus === 'approved' && ticketData) {
-            // Redirect to full ticket preview for approved tickets
-            setTimeout(() => {
-                navigate(`/ticket-preview?ticket_id=${ticketId}`);
-            }, 1500); // Give user time to see the approved status
-        }
-    }, [ticketStatus, ticketData, ticketId, navigate]);
-
-    if (loading) {
-        return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
-                <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-primary-500"></div>
+    let body;
+    if (authLoading || (user && !registrations && !failed)) {
+        body = <SkeletonGrid count={2} height="h-48" />;
+    } else if (!user) {
+        body = (
+            <div className={`${CARD} flex flex-col items-start gap-4 p-6 lg:p-8`}>
+                <h2 className="text-title-lg">Log in to see your tickets</h2>
+                <p className="text-body-md text-content-secondary">
+                    A ticket is kept in the account that registered for the event, or the one with the email it was
+                    registered under. Log in and every ticket is listed here, ready to open at the door.
+                </p>
+                <Link to="/login" state={{ from: { pathname: '/ticket-not-found' } }} className={BUTTON}>
+                    Log in
+                </Link>
+                <p className="text-body-sm text-content-secondary">
+                    Registered by a coordinator or your parish? Log in with the email address they registered you
+                    with. Given a claim code instead?{' '}
+                    <a href={CLAIM_URL} className={PROSE_LINK}>
+                        Claim your ticket in the app
+                    </a>
+                    .
+                </p>
             </div>
+        );
+    } else if (failed) {
+        body = (
+            <EmptyState object={OBJECTS.calendar} title="Your tickets didn't load.">
+                Check your connection and{' '}
+                <button type="button" onClick={retry} className={PROSE_LINK}>
+                    try again
+                </button>
+                .
+            </EmptyState>
+        );
+    } else if (registrations && registrations.length === 0) {
+        body = (
+            <EmptyState object={OBJECTS.calendar} title="No tickets in this account.">
+                If you registered with another account, log in with that one. Otherwise,{' '}
+                <Link to="/events" className={PROSE_LINK}>
+                    find an event
+                </Link>{' '}
+                to register for.
+            </EmptyState>
+        );
+    } else {
+        body = (
+            <m.ul initial="hidden" animate="show" variants={stagger(0.06)} className="flex flex-col gap-4">
+                {registrations!.map((reg) => (
+                    <TicketCard key={reg.id} reg={reg} />
+                ))}
+            </m.ul>
         );
     }
 
-    // Different status configurations
-    const statusConfig = {
-        not_found: {
-            icon: FaExclamationTriangle,
-            iconBg: 'bg-red-100 dark:bg-red-900/30',
-            iconColor: 'text-red-600 dark:text-red-400',
-            title: 'REGISTRATION NOT FOUND',
-            titleColor: 'text-red-600 dark:text-red-400',
-            message: `We couldn't find a registration with ID: ${ticketId}`,
-            description: 'This ID may not exist or might be incorrect.',
-        },
-        pending: {
-            icon: FaClock,
-            iconBg: 'bg-amber-100 dark:bg-amber-900/30',
-            iconColor: 'text-amber-600 dark:text-amber-400',
-            title: 'PENDING VERIFICATION',
-            titleColor: 'text-amber-600 dark:text-amber-400',
-            message: 'Your registration is awaiting admin approval',
-            description: 'Your registration has been received and is currently being processed. You will be notified once approved.',
-        },
-        payment_pending: {
-            icon: FaClock,
-            iconBg: 'bg-orange-100 dark:bg-orange-900/30',
-            iconColor: 'text-orange-600 dark:text-orange-400',
-            title: 'PAYMENT VERIFICATION PENDING',
-            titleColor: 'text-orange-600 dark:text-orange-400',
-            message: 'Your payment is being verified',
-            description: 'We have received your payment proof and our team is verifying it. This usually takes 24-48 hours.',
-        },
-        approved: {
-            icon: FaCheckCircle,
-            iconBg: 'bg-green-100 dark:bg-green-900/30',
-            iconColor: 'text-green-600 dark:text-green-400',
-            title: 'REGISTRATION APPROVED',
-            titleColor: 'text-green-600 dark:text-green-400',
-            message: 'Your registration has been approved!',
-            description: 'You are all set for the event. Present this pass at the registration desk.',
-        },
-        rejected: {
-            icon: FaTimesCircle,
-            iconBg: 'bg-red-100 dark:bg-red-900/30',
-            iconColor: 'text-red-600 dark:text-red-400',
-            title: 'REGISTRATION REJECTED',
-            titleColor: 'text-red-600 dark:text-red-400',
-            message: 'Your registration application was not approved',
-            description: 'Please contact the event organizers for more information.',
-        },
-    };
-
-    const config = statusConfig[ticketStatus];
-    const IconComponent = config.icon;
-
     return (
-        <div className="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors duration-500">
-            <Navbar />
+        <SitePage>
+            <Seo path="/ticket-not-found" noindex />
 
-            <div className="pt-28 pb-16 px-6">
-                <motion.div
-                    initial={{ opacity: 0, y: 30 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="max-w-3xl mx-auto"
-                >
-                    {/* Status Header */}
-                    <div className="text-center mb-8">
-                        <motion.div
-                            initial={{ scale: 0 }}
-                            animate={{ scale: 1 }}
-                            transition={{ type: 'spring', delay: 0.2 }}
-                            className="inline-block"
-                        >
-                            <div className={`w-24 h-24 ${config.iconBg} rounded-full flex items-center justify-center mb-4 mx-auto`}>
-                                <IconComponent className={`text-5xl ${config.iconColor}`} />
-                            </div>
-                        </motion.div>
-                        <h1 className={`text-3xl md:text-4xl font-black dark:text-white mb-2 font-sans tracking-wide`}>
-                            <span className={config.titleColor}>{config.title}</span>
-                        </h1>
-                        <p className="text-gray-600 dark:text-gray-300 text-lg mb-2">
-                            {config.message}
-                        </p>
-                        <p className="text-gray-500 dark:text-gray-400 text-sm">
-                            {config.description}
-                        </p>
-                    </div>
+            <PageHeader
+                eyebrow="TICKETS"
+                title="Find your ticket"
+                intro="Every event you have registered for, with its ticket. Show the ticket on your phone, or print it, at the door."
+                tone="bg-pop-amber"
+                object={OBJECTS.calendar}
+                trail={[
+                    { name: 'Events & camps', path: '/events' },
+                    { name: 'Find your ticket', path: '/ticket-not-found' },
+                ]}
+            />
 
-                    {/* Ticket Details Card (if ticket exists) */}
-                    {ticketData && (
-                        <motion.div
-                            initial={{ scale: 0.9, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            transition={{ delay: 0.3 }}
-                            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 mb-6 border border-gray-200 dark:border-gray-700"
-                        >
-                            <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-4">Registration Details</h3>
-                            <div className="grid grid-cols-2 gap-4 text-sm">
-                                <div>
-                                    <p className="text-gray-500 dark:text-gray-400">ID</p>
-                                    <p className="font-mono font-bold text-gray-800 dark:text-white">{ticketData.ticketId}</p>
-                                </div>
-                                <div>
-                                    <p className="text-gray-500 dark:text-gray-400">Name</p>
-                                    <p className="font-bold text-gray-800 dark:text-white">{ticketData.fullName}</p>
-                                </div>
-                                <div>
-                                    <p className="text-gray-500 dark:text-gray-400">Status</p>
-                                    <p className={`font-bold capitalize ${ticketData.status === 'approved' ? 'text-green-600' :
-                                        ticketData.status === 'rejected' ? 'text-red-600' :
-                                            'text-amber-600'
-                                        }`}>
-                                        {ticketData.status}
-                                    </p>
-                                </div>
-                                <div>
-                                    <p className="text-gray-500 dark:text-gray-400">Payment Status</p>
-                                    <p className={`font-bold capitalize ${ticketData.payment_status === 'paid' ? 'text-green-600' : 'text-orange-600'
-                                        }`}>
-                                        {ticketData.payment_status || 'Unpaid'}
-                                    </p>
-                                </div>
-                            </div>
-
-                            {/* Action Buttons based on status */}
-                            <div className="mt-6 space-y-3">
-                                {ticketStatus === 'approved' && (
-                                    <button
-                                        onClick={() => navigate(`/ticket-preview?ticket_id=${ticketId}`)}
-                                        className="w-full py-3 bg-gradient-to-r from-green-500 to-green-600 text-white font-bold rounded-lg hover:shadow-lg transform hover:scale-105 transition-all"
-                                    >
-                                        View Full Pass
-                                    </button>
-                                )}
-
-                                {(ticketStatus === 'pending' || ticketStatus === 'payment_pending') && ticketData.payment_status === 'unpaid' && (
-                                    <button
-                                        onClick={() => navigate('/upload-payment')}
-                                        className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-600 text-white font-bold rounded-lg hover:shadow-lg transform hover:scale-105 transition-all flex items-center justify-center gap-2"
-                                    >
-                                        <FaUpload /> Upload Payment Proof
-                                    </button>
-                                )}
-                            </div>
-                        </motion.div>
-                    )}
-
-                    {/* Actions for Not Found */}
-                    {ticketStatus === 'not_found' && (
-                        <motion.div
-                            initial={{ scale: 0.9, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            transition={{ delay: 0.3 }}
-                            className="space-y-4"
-                        >
-                            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6 border border-gray-200 dark:border-gray-700 hover:border-primary-500 transition-all">
-                                <div className="flex items-start gap-4">
-                                    <div className="flex-shrink-0 w-12 h-12 bg-primary-100 dark:bg-primary-900/30 rounded-lg flex items-center justify-center">
-                                        <FaTicketAlt className="text-2xl text-primary-600 dark:text-primary-400" />
-                                    </div>
-                                    <div className="flex-1">
-                                        <h3 className="text-xl font-bold text-gray-800 dark:text-white mb-2">
-                                            Register for a pass
-                                        </h3>
-                                        <p className="text-gray-600 dark:text-gray-300 text-sm mb-4">
-                                            Don't have a pass yet? Register now for the event!
-                                        </p>
-                                        <button
-                                            onClick={() => navigate('/register')}
-                                            className="px-6 py-2 bg-gradient-to-r from-primary-600 to-primary-700 text-white font-bold rounded-lg hover:shadow-lg transform hover:scale-105 transition-all"
-                                        >
-                                            Register Now
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </motion.div>
-                    )}
-
-                    {/* Back to Home */}
-                    <div className="text-center mt-8">
-                        <button
-                            onClick={() => navigate('/')}
-                            className="text-sm font-bold text-gray-500 dark:text-white/40 hover:text-primary-600 dark:hover:text-white transition-colors"
-                        >
-                            ← Return to Home
-                        </button>
-                    </div>
-                </motion.div>
-            </div>
-
-            <Footer />
-        </div>
+            <Section narrow className="pb-16 pt-8 lg:pb-24 lg:pt-10">
+                {body}
+            </Section>
+        </SitePage>
     );
 };
 
