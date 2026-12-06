@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { m } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -112,6 +112,10 @@ const EventDetail = () => {
 
     const closeDialog = useCallback(() => setDialogOpen(false), []);
     const closeCard = useCallback(() => setCardOpen(false), []);
+    // After registering, the Register button that opened the card is gone;
+    // focus lands on the share button that replaced it.
+    const shareRef = useRef<HTMLButtonElement>(null);
+    const shareButton = useCallback(() => shareRef.current, []);
     const onRegistered = useCallback(
         (made: { id: string; status: string }) => {
             setDialogOpen(false);
@@ -406,6 +410,7 @@ const EventDetail = () => {
                                     </p>
                                     {!started && (
                                         <button
+                                            ref={shareRef}
                                             type="button"
                                             onClick={() => setCardOpen(true)}
                                             className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-full bg-ink text-body-md-strong text-on-ink transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
@@ -463,7 +468,12 @@ const EventDetail = () => {
             )}
 
             {cardOpen && registrationId && (
-                <ComingCardDialog registrationId={registrationId} eventTitle={event.title} onClose={closeCard} />
+                <ComingCardDialog
+                    registrationId={registrationId}
+                    eventTitle={event.title}
+                    onClose={closeCard}
+                    returnFocusTo={shareButton}
+                />
             )}
         </SitePage>
     );

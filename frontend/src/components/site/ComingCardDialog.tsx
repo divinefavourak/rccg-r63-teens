@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Check, Copy, Download, ImagePlus, Share2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import api from '../../api/axios';
 
 type Phrase = 'coming' | 'there';
@@ -53,6 +54,11 @@ type Props = {
     registrationId: string;
     eventTitle: string;
     onClose: () => void;
+    /**
+     * Where focus goes on close when whatever opened the dialog is gone, as
+     * after registering: the Register button is replaced by the time it closes.
+     */
+    returnFocusTo?: () => HTMLElement | null;
 };
 
 const Choice = ({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: ReactNode }) => (
@@ -91,7 +97,7 @@ function errorMessage(error: unknown): string {
  * the choices and a preview. A photo uploaded here goes with that one request
  * and is not kept.
  */
-const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
+const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }: Props) => {
     const titleId = useId();
     const panelRef = useRef<HTMLDivElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
@@ -118,9 +124,11 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
     const error = pickError ?? (!loading ? answer?.error : null) ?? null;
 
     const closeRef = useRef(onClose);
+    const returnRef = useRef(returnFocusTo);
     useEffect(() => {
         closeRef.current = onClose;
-    }, [onClose]);
+        returnRef.current = returnFocusTo;
+    }, [onClose, returnFocusTo]);
 
     useEffect(() => {
         // Back to whatever opened the dialog when it closes.
@@ -155,11 +163,18 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
         window.addEventListener('keydown', onKey);
         const overflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
+        // The dialog is rendered into <body>, beside the app: with the app
+        // inert, nothing behind it can take focus, by Tab or otherwise.
+        const root = document.getElementById('root');
+        root?.setAttribute('inert', '');
         panelRef.current?.focus();
         return () => {
             window.removeEventListener('keydown', onKey);
             document.body.style.overflow = overflow;
-            opener?.focus();
+            root?.removeAttribute('inert');
+            const usable =
+                opener && opener !== document.body && opener.isConnected && !(opener as HTMLButtonElement).disabled;
+            (usable ? opener : returnRef.current?.())?.focus();
         };
     }, []);
 
@@ -276,7 +291,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
 
     const noProfilePhoto = source === 'profile' && card && !card.used_photo && ready;
 
-    return (
+    if (typeof document === 'undefined') return null;
+    return createPortal(
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 font-sans text-content-primary antialiased backdrop-blur-sm">
             <div className="flex min-h-full items-start justify-center p-4 py-10" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
                 <div
@@ -442,7 +458,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose }: Props) => {
                     </div>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 };
 
