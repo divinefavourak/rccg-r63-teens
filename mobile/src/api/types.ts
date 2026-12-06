@@ -330,6 +330,12 @@ export interface BibleVerse {
   text: string;
   reference: string;
   /**
+   * The last verse of a joined block: The Message prints Lamentations 3:1-3 as
+   * one block, so `number` 1, `last` 3. Absent from older servers and from
+   * stored verses, where it is `number`: use `lastOf`.
+   */
+  last?: number;
+  /**
    * False for a licensed verse (NIV, AMP…) with no matching verse in the
    * self-hosted text: it can be read, copied and shared, not saved or highlighted.
    */

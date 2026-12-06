@@ -36,6 +36,20 @@ export function plainVerse(text: string): string {
   return text.split(OPEN).join('').split(CLOSE).join('');
 }
 
+/**
+ * The last verse a reader row holds: The Message joins verses into blocks
+ * (Lamentations 3:1-3 is one), and the server says where each ends.
+ */
+export function lastOf(verse: { number: number; last?: number }): number {
+  return Math.max(verse.number, verse.last ?? verse.number);
+}
+
+/** The number printed before a verse: "1", or "1-3" for a joined block. */
+export function verseLabel(verse: { number: number; last?: number }): string {
+  const last = lastOf(verse);
+  return last > verse.number ? `${verse.number}-${last}` : `${verse.number}`;
+}
+
 /** Where a shared verse points back to. The website opens the reader there. */
 const SITE = 'https://www.thefaithtribe.live';
 
@@ -76,10 +90,12 @@ export function copyWords(
  * broken from this screen: it shares one verse at a time.
  */
 export function shareWords(
-  quoted: Quoted & { book: string; chapter: number; verse: number },
+  quoted: Quoted & { book: string; chapter: number; verse: number; end?: number },
   licence?: { attribution_required?: boolean; copyright_notice?: string | null } | null,
 ): string {
-  const link = `${SITE}/bible/${quoted.book}/${quoted.chapter}?verse=${quoted.verse}`;
+  // A joined block (The Message's 1-3) links to its whole range.
+  const end = quoted.end && quoted.end > quoted.verse ? `&end=${quoted.end}` : '';
+  const link = `${SITE}/bible/${quoted.book}/${quoted.chapter}?verse=${quoted.verse}${end}`;
   // The licence goes after the link, so copyWords is called without it here.
   let words = `${copyWords(quoted)}, via Faith Tribe\n${link}`;
   if (licence?.attribution_required && licence.copyright_notice) {

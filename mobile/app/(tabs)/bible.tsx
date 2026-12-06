@@ -24,7 +24,7 @@ import { useAuth } from '../../src/state/auth';
 import { useTokens } from '../../src/theme/ThemeProvider';
 import { downloadTranslation, useDownloadState } from '../../src/state/bibleDownload';
 import { useChrome } from '../../src/state/chrome';
-import { copyWords, plainVerse, redLetterParts, shareWords } from '../../src/data/scripture';
+import { copyWords, lastOf, plainVerse, redLetterParts, shareWords, verseLabel } from '../../src/data/scripture';
 import { READER_THEMES, TEXT_SIZES, useReader } from '../../src/state/reader';
 import { Object3D } from '../../src/ui/art';
 import { POP_BG } from '../../src/ui/cards';
@@ -268,7 +268,8 @@ export default function BibleScreen() {
     list.current?.scrollToOffset({ offset: 0, animated: false });
     navHidden.value = withTiming(0, { duration: DURATION.base });
     if (!focus || verses.length === 0) return;
-    const index = verses.findIndex((v) => v.number === focus.start);
+    // The row holding the verse: in a joined block (1-3) that is not its first number.
+    const index = verses.findIndex((v) => v.number <= focus.start && lastOf(v) >= focus.start);
     if (index > 0) {
       // After layout, or the list has no row heights to scroll by.
       const timer = setTimeout(
@@ -322,6 +323,7 @@ export default function BibleScreen() {
         book,
         chapter,
         verse: selected.number,
+        end: lastOf(selected),
       },
       licence,
     );
@@ -385,7 +387,7 @@ export default function BibleScreen() {
     (verse: BibleVerse): VerseState =>
       selected?.id === verse.id
         ? 'selected'
-        : focus && verse.number >= focus.start && verse.number <= focus.end
+        : focus && verse.number <= focus.end && lastOf(verse) >= focus.start
           ? 'focus'
           : 'plain',
     [selected, focus],
@@ -852,6 +854,9 @@ const ChapterHero = memo(function ChapterHero({
   // A teen's reading pace, never less than a minute.
   const words = verses.reduce((sum, v) => sum + v.text.split(/\s+/).length, 0);
   const minutes = Math.max(1, Math.round(words / 200));
+  // Verses, not rows: The Message joins them into blocks, and Lamentations 3
+  // in 22 blocks still has 66 verses.
+  const count = verses.reduce((most, v) => Math.max(most, lastOf(v)), 0) || verses.length;
   return (
     <View className="w-full gap-1 rounded-3xl bg-pop-lime p-5">
       <Text
@@ -867,7 +872,7 @@ const ChapterHero = memo(function ChapterHero({
         Chapter {chapter}
       </Text>
       <Text className="font-ui-sb text-[14px] leading-5 text-pop-on">
-        {verses.length} {verses.length === 1 ? 'verse' : 'verses'} · about {minutes}{' '}
+        {count} {count === 1 ? 'verse' : 'verses'} · about {minutes}{' '}
         {minutes === 1 ? 'minute' : 'minutes'}
       </Text>
       <View pointerEvents="none" style={{ position: 'absolute', right: -6, top: -22 }}>
@@ -973,7 +978,7 @@ const VerseRow = memo(function VerseRow({
             color: selected ? POP.on : tok.text3,
           }}
         >
-          {verse.number}
+          {verseLabel(verse)}
           {'  '}
         </Text>
         {/* The words of Jesus in red. On the amber of a chosen verse the red

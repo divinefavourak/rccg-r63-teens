@@ -114,6 +114,24 @@ class RemoteVerse:
     can_mark: bool = True
 
 
+def _without_half_verse_neighbours(texts, start, end):
+    """
+    Drop a block that only touches the range through a split verse.
+
+    The Message splits some verses between blocks: `27-29a` and `29b-30`. Both
+    contain 29, so a request for 29-30 used to answer 27-30. A block that
+    starts exactly at `start` is the one asked for, so a block before it that
+    merely ends on `start` goes; likewise a block that ends exactly at `end`
+    sends away one after it that merely starts on `end`. A request that lands
+    inside a block (28 in `27-29a`) still gets that whole block.
+    """
+    if any(n == start for n, _, _ in texts):
+        texts = [b for b in texts if b[0] >= start]
+    if any(last == end for _, last, _ in texts):
+        texts = [b for b in texts if not (start < b[0] == end < b[1])]
+    return texts
+
+
 def passage(translation, book_osis, chapter_number,
             start_verse_number=None, end_verse_number=None):
     """
@@ -142,6 +160,7 @@ def passage(translation, book_osis, chapter_number,
         end = end_verse_number or start_verse_number
         # A joined block (25-27) answers a request for any verse inside it.
         texts = [(n, last, t) for n, last, t in texts if n <= end and last >= start_verse_number]
+        texts = _without_half_verse_neighbours(texts, start_verse_number, end)
     if not texts:
         return Passage()
 

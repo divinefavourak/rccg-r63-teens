@@ -144,3 +144,52 @@ class ApiBibleReadingTests(APITestCase):
         codes = {row['code'] for row in response.data['results']}
         self.assertFalse({'NLT', 'NKJV', 'MSG'} & codes)
         self.assertEqual(self.web, services.resolve_translation('NLT'))
+
+
+class JoinedBlockTests(TestCase):
+    """The Message joins verses into blocks and splits some verses between two."""
+
+    BLOCKS = [
+        (1, 3, 'One to three.'),
+        (4, 6, 'Four to six.'),
+        (27, 29, 'Up to half of 29.'),
+        (29, 30, 'The rest of 29, and 30.'),
+    ]
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.msg = BibleTranslation.objects.get(code='MSG')
+
+    def read(self, start=None, end=None):
+        with mock.patch('bible.apibible.chapter', return_value=(self.BLOCKS, None)):
+            return [(v.number, v.last) for v in services.passage(self.msg, 'John', 3, start, end)]
+
+    def test_a_block_that_starts_at_the_verse_leaves_out_the_one_ending_on_it(self):
+        self.assertEqual([(29, 30)], self.read(29))
+        self.assertEqual([(29, 30)], self.read(29, 30))
+
+    def test_a_block_that_ends_at_the_end_leaves_out_the_one_starting_on_it(self):
+        self.assertEqual([(27, 29)], self.read(27, 29))
+
+    def test_a_verse_inside_a_block_answers_the_whole_block(self):
+        self.assertEqual([(27, 29)], self.read(28))
+        self.assertEqual([(1, 3)], self.read(2))
+
+    def test_a_range_across_blocks_keeps_them_all(self):
+        self.assertEqual([(1, 3), (4, 6)], self.read(2, 5))
+        self.assertEqual([(27, 29), (29, 30)], self.read(28, 30))
+
+    def test_the_whole_chapter_is_every_block(self):
+        self.assertEqual(4, len(self.read()))
+
+    @override_settings(API_BIBLE_KEY='test-key')
+    def test_the_reader_is_told_where_each_block_ends(self):
+        from rest_framework.test import APIClient
+
+        with mock.patch('bible.apibible.chapter', return_value=(self.BLOCKS, None)):
+            response = APIClient().get(
+                '/api/v1/bible/lookup/', {'book': 'John', 'chapter': 3, 'translation': 'MSG'})
+
+        self.assertEqual(status.HTTP_200_OK, response.status_code)
+        self.assertEqual([(1, 3), (4, 6), (27, 29), (29, 30)],
+                         [(v['number'], v['last']) for v in response.data['verses']])
