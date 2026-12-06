@@ -1,0 +1,25 @@
+{% comment %}
+Plain-text part of the post-deploy check (test_email_deploy). The HTML part,
+deploy_check.html, is the same screen with colour.
+{% endcomment %} ___ _   ___ _____ _  _   _____ ___ ___ ___ ___
+| __/_\ |_ _|_   _| || | |_   _| _ \_ _| _ ) __|
+| _/ _ \ | |  | | | __ |   | | |   /| || _ \ _|
+|_/_/ \_\___| |_| |_||_|   |_| |_|_\___|___/___|
+
+Faith Tribe API :: post-deploy mail check
+------------------------------------------------
+
+  [ OK ]  mail sent from this server
+
+  sender ...... {{ sender_key }}
+  from ........ {{ from_email }}
+  server ...... {{ environment }}
+  build ....... {{ release }}
+  relay ....... {{ mail_host }}
+  sent ........ {% load tz %}{% timezone "Africa/Lagos" %}{{ sent_at|date:"Y-m-d H:i" }} WAT{% endtimezone %}
+
+------------------------------------------------
+$ exit 0
+
+No reply needed. If a sender's check never
+arrives, the release log on the VPS says why.

@@ -161,7 +161,7 @@ def sample_contexts():
         'welcome_email': ticket_base,
         'final_instructions': {**ticket_base, 'event_location': 'Redemption City'},
         'deploy_check': {
-            'sender_label': 'Junior Church', 'environment': 'Production',
+            'sender_key': 'junior_church', 'environment': 'production',
             'from_email': 'RCCG Junior Church <rccgjuniorchurch@thefaithtribe.live>',
             'release': 'a1b2c3d', 'mail_host': 'smtp-relay.brevo.com:587',
             'sent_at': datetime(2026, 12, 6, 8, 39, tzinfo=dt_timezone.utc),
@@ -229,3 +229,13 @@ class PlainTextTests(SimpleTestCase):
     def test_a_link_whose_text_is_its_address_is_not_repeated(self):
         text = html_to_text('<p><a href="https://x.example">https://x.example</a></p>')
         self.assertEqual(text, 'https://x.example')
+
+
+class DeployCheckEmailTests(SimpleTestCase):
+    def test_text_part_matches_and_reads_in_lagos_time(self):
+        context = sample_contexts()['deploy_check']
+        text = render_to_string('emails/deploy_check.txt', context)
+        self.assertIn('[ OK ]', text)
+        self.assertIn('a1b2c3d', text)
+        self.assertIn('2026-12-06 09:39 WAT', text)
+        self.assertNotIn('{%', text)

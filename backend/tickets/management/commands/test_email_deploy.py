@@ -1,18 +1,18 @@
 """
 Post-deployment email test.
 
-release.sh runs it on the VPS after every deploy: it sends a branded check
-email (templates/emails/deploy_check.html) from each sender it tests, so a
-broken mail setup shows up straight away rather than at the next OTP.
+release.sh runs it on the VPS after every deploy: it sends a terminal-style
+check email (templates/emails/deploy_check.html and .txt) from each sender
+it tests, so a broken mail setup shows up at once, not at the next OTP.
 """
 import os
+from html import unescape
 from django.core.management.base import BaseCommand
 from django.core.mail import send_mail
 from django.conf import settings
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from utils.email_text import html_to_text
 
 # Try to import sender utilities, fall back if not available
 try:
@@ -69,7 +69,7 @@ class Command(BaseCommand):
         environment = (
             os.environ.get('SENTRY_ENVIRONMENT')
             or ('development' if settings.DEBUG else 'production')
-        ).title()
+        ).lower()
         release = (os.environ.get('SENTRY_RELEASE') or 'local build')[:12]
         
         if not quiet:
@@ -98,7 +98,7 @@ class Command(BaseCommand):
                     self.stdout.write(f'  From: {from_email}')
                 
                 context = {
-                    'sender_label': sender_key.replace('_', ' ').title(),
+                    'sender_key': sender_key,
                     'from_email': from_email,
                     'environment': environment,
                     'release': release,
@@ -106,9 +106,11 @@ class Command(BaseCommand):
                     'sent_at': timezone.now(),
                 }
                 html = render_to_string('emails/deploy_check.html', context)
+                # Templates escape what they print; the text part wants it raw.
+                text = unescape(render_to_string('emails/deploy_check.txt', context))
                 result = send_mail(
-                    subject=f'🚀 Faith Tribe is live: email check ({context["sender_label"]})',
-                    message=html_to_text(html),
+                    subject=f'[deploy] {environment} :: mail OK ({sender_key})',
+                    message=text,
                     from_email=from_email,
                     recipient_list=[recipient],
                     html_message=html,
