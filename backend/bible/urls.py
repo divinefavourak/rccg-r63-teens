@@ -2,7 +2,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import views
+from . import share_views, views
 
 router = DefaultRouter()
 router.register(r'translations', views.BibleTranslationViewSet, basename='bible-translation')
@@ -20,6 +20,12 @@ router.register(r'reading-progress', views.ReadingProgressViewSet, basename='bib
 urlpatterns = [
     path('search/', views.ScriptureSearchView.as_view(), name='bible-search'),
     path('share/', views.VerseShareView.as_view(), name='bible-share'),
+    # A shared verse link: the page it opens and the card its preview shows.
+    # No login (share_views.py).
+    path('share/<str:book>/<int:chapter>/', share_views.VerseSharePageView.as_view(),
+         name='bible-share-page'),
+    path('share/<str:book>/<int:chapter>/card.jpg', share_views.VerseShareCardView.as_view(),
+         name='bible-share-card'),
     path('lookup/', views.ScriptureLookupView.as_view(), name='bible-lookup'),
     # A whole translation in one file, for keeping it on a phone.
     path('pack/', views.TranslationPackView.as_view(), name='bible-pack'),

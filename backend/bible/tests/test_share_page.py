@@ -1,0 +1,104 @@
+"""The page and preview card behind a shared verse link (`bible/share_views.py`)."""
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from bible.tests.test_sharing import import_web
+
+
+@override_settings(
+    FRONTEND_URL='https://www.thefaithtribe.live',
+    PUBLIC_API_URL='https://api.thefaithtribe.live',
+    WEB_APP_URL='https://app.thefaithtribe.live',
+    MOBILE_APP_SCHEME='faithtribe',
+    ANDROID_APP_PACKAGE='org.example.faithtribe',
+)
+class VerseSharePageTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+        import_web()
+
+    def page(self, book='John', chapter=1, **query):
+        return self.client.get(reverse('bible-share-page', args=[book, chapter]), query)
+
+    def test_the_preview_is_the_verse(self):
+        response = self.page(verse=2, t='WEB')
+
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn('<meta property="og:title" content="John 1:2 (WEB)">', html)
+        self.assertIn('<meta property="og:description" content="He came to Jesus by night.">', html)
+        self.assertIn(
+            'content="https://api.thefaithtribe.live/api/v1/bible/share/John/1/card.jpg?verse=2&amp;t=WEB"',
+            html)
+        self.assertIn('summary_large_image', html)
+        self.assertNotIn('og-image.jpg', html)
+
+    def test_a_person_is_sent_to_the_reader_at_the_verse(self):
+        html = self.page(verse=2, t='WEB').content.decode()
+
+        self.assertIn(
+            'https://app.thefaithtribe.live/bible?book=John&amp;chapter=1&amp;verse=2&amp;translation=WEB',
+            html)
+        self.assertIn('intent://bible?book=John&amp;chapter=1&amp;verse=2&amp;translation=WEB#Intent;'
+                      'scheme=faithtribe;package=org.example.faithtribe;', html)
+
+    def test_book_codes_are_read_in_any_case(self):
+        self.assertEqual(self.page(book='john', verse=1).status_code, 200)
+
+    def test_a_link_without_a_translation_uses_the_default(self):
+        html = self.page(verse=1).content.decode()
+        self.assertIn('John 1:1 (WEB)', html)
+
+    def test_an_unknown_translation_falls_back_to_the_default(self):
+        html = self.page(verse=1, t='XYZ').content.decode()
+        self.assertIn('John 1:1 (WEB)', html)
+
+    def test_a_link_to_a_chapter_previews_its_opening_verses(self):
+        response = self.page()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<meta property="og:title" content="John 1 (WEB)">', response.content.decode())
+
+    def test_a_range_is_quoted_whole(self):
+        html = self.page(verse=1, end=2).content.decode()
+        self.assertIn('John 1:1-2 (WEB)', html)
+        self.assertIn('verse=1&amp;to=2', html)
+
+    def test_a_book_that_does_not_exist_is_a_404_with_a_way_on(self):
+        response = self.page(book='Nope', verse=1)
+        self.assertEqual(response.status_code, 404)
+        self.assertIn('https://app.thefaithtribe.live/bible', response.content.decode())
+
+    def test_a_verse_with_no_text_is_a_404(self):
+        response = self.page(chapter=40, verse=1)
+        self.assertEqual(response.status_code, 404)
+
+    def test_the_text_is_escaped(self):
+        html = self.page(chapter=1, verse=3).content.decode()
+        self.assertIn('&quot;Most certainly I tell you.&quot;', html)
+
+
+@override_settings(PUBLIC_API_URL='https://api.thefaithtribe.live')
+class VerseShareCardTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+        import_web()
+
+    def test_the_card_is_a_preview_sized_jpeg(self):
+        from io import BytesIO
+
+        from PIL import Image
+
+        response = self.client.get(
+            reverse('bible-share-card', args=['John', 1]), {'verse': 1, 't': 'WEB'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'image/jpeg')
+        self.assertLess(len(response.content), 300 * 1024)
+        self.assertEqual(Image.open(BytesIO(response.content)).size, (1200, 630))
+
+    def test_no_card_for_a_verse_with_no_text(self):
+        response = self.client.get(reverse('bible-share-card', args=['John', 40]), {'verse': 1})
+        self.assertEqual(response.status_code, 404)

@@ -171,18 +171,8 @@ async function run() {
     );
   }
 
-  // Social share card. Facebook/WhatsApp/Twitter crawlers do not decode AVIF and
-  // are unreliable on WebP, so og:image has to be a plain JPEG. 1200x630 is the
-  // ratio every scraper crops to.
-  const ogSrc = path.join(SRC, 'img1.JPG');
-  if (existsSync(ogSrc)) {
-    const r = await sharp(ogSrc)
-      .rotate()
-      .resize(1200, 630, { fit: 'cover', position: 'attention' })
-      .jpeg({ quality: 80, mozjpeg: true, progressive: true })
-      .toFile(path.join('public', 'og-image.jpg'));
-    console.log(`og-image.jpg    -> 1200x630, ${(r.size / 1024).toFixed(0)} KB`);
-  }
+  // The social share card (public/og-image.jpg) is no longer cut from a photo:
+  // it is drawn from scripts/og-card/og-image.html by scripts/og-card/render.mjs.
 
   // Favicons. The old one was a 574KB .jpg declared as type="image/png" on a
   // /src/assets/ path — wrong format, wrong size, wrong location.

@@ -1,0 +1,101 @@
+{% comment %}
+The page behind a shared verse link (bible/share_views.py).
+
+A chat app's preview fetcher runs no script and reads the og: tags: the
+reference, the verse, and the verse card. A person runs the script at the
+bottom, which sends them on to the reader at that verse: the Android app where
+it is installed (Chrome goes to the web app by itself where it is not), or the
+web app anywhere else. What is drawn below is for the moment between, and for a
+browser that stops the hand-over.
+
+Self-contained like events/share.html: no web font, no file but the card.
+{% endcomment %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+{% if missing %}
+<title>Verse not found · Faith Tribe</title>
+{% else %}
+<title>{{ title }} ({{ translation.code }}) · Faith Tribe</title>
+<meta name="description" content="{{ summary }}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Faith Tribe">
+<meta property="og:url" content="{{ share_url }}">
+<meta property="og:title" content="{{ title }} ({{ translation.code }})">
+<meta property="og:description" content="{{ summary }}">
+<meta property="og:image" content="{{ image }}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{ title }}: {{ summary }}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ title }} ({{ translation.code }})">
+<meta name="twitter:description" content="{{ summary }}">
+<meta name="twitter:image" content="{{ image }}">
+{% endif %}
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 40px; background: #F9F6F1; color: #1C1916;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    font-size: 16px; line-height: 24px;
+  }
+  main { max-width: 440px; margin: 0 auto; }
+  .brand { font-size: 19px; line-height: 24px; font-weight: 800; letter-spacing: -0.4px; margin: 0 4px 16px; }
+  .brand span { font-size: 12px; font-weight: 400; color: #6F6862; letter-spacing: 0; padding-left: 8px; }
+  .card { background: #FFC857; border-radius: 24px; padding: 28px 24px 24px; }
+  blockquote { margin: 0 0 16px; font-family: Georgia, 'Times New Roman', serif; font-size: 22px; line-height: 32px; }
+  .ref { font-weight: 800; margin: 0 0 4px; }
+  .note { font-size: 12px; line-height: 16px; color: #4A443F; margin: 0 0 8px; }
+  h1 { font-size: 24px; line-height: 30px; margin: 0 0 8px; }
+  p { margin: 0 0 16px; }
+  .button {
+    display: block; width: 100%; border: 0; border-radius: 999px; padding: 16px 20px; margin-top: 12px;
+    background: #1C1916; color: #FFFFFF; font: inherit; font-weight: 700; text-align: center;
+    text-decoration: none;
+  }
+  .button.quiet { background: #F9F6F1; color: #1C1916; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">Faith Tribe<span>RCCG Region 63</span></div>
+  <div class="card">
+    {% if missing %}
+    <h1>That verse isn't here</h1>
+    <p>The link may be cut short. Open the Bible and find it there.</p>
+    <a class="button" href="{{ web_url }}">Open the Bible</a>
+    {% else %}
+    <blockquote>&ldquo;{{ text }}&rdquo;</blockquote>
+    <p class="ref">{{ title }} · {{ translation.code }}</p>
+    {% if copyright %}<p class="note">{{ copyright }}</p>{% endif %}
+    <a class="button" id="open-app" href="{{ intent_url }}" hidden>Open in the app</a>
+    <a class="button" id="open-web" href="{{ web_url }}">Read it in the Bible</a>
+    {% endif %}
+  </div>
+</main>
+{% if not missing %}
+<script>
+(function () {
+  {% if fums_token %}
+  // API.Bible's fair-use report for a web page showing its text (mobile/src/data/fums.ts).
+  try {
+    var id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+    fetch('https://fums.api.bible/f3?' + new URLSearchParams({ t: '{{ fums_token|escapejs }}', dId: id, sId: id }),
+      { mode: 'no-cors', keepalive: true }).catch(function () {});
+  } catch (e) {}
+  {% endif %}
+  var android = /Android/i.test(navigator.userAgent);
+  if (android) {
+    document.getElementById('open-app').hidden = false;
+    document.getElementById('open-web').className = 'button quiet';
+  }
+  location.replace(android ? '{{ intent_url|escapejs }}' : '{{ web_url|escapejs }}');
+})();
+</script>
+{% endif %}
+</body>
+</html>
