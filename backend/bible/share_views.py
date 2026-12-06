@@ -25,6 +25,7 @@ from django.core.cache import cache
 from django.http import Http404, HttpResponse
 from django.shortcuts import render
 from django.views import View
+from rest_framework.throttling import SimpleRateThrottle
 
 from events.share import api_base
 
@@ -50,6 +51,58 @@ def _int(value):
     return number if number > 0 else None
 
 
+def _payload(translation, osis, chapter, start, end):
+    """
+    `share_payload` within this translation's own verse cap (a link may ask for
+    more than may be shown), or None when the words cannot be had.
+    """
+    cap = translation.max_consecutive_verses
+    if cap and end and end - start + 1 > cap:
+        end = start + cap - 1
+    try:
+        return sharing.share_payload(translation, osis, chapter, start, end)
+    except (Unavailable, LookupError, sharing.ShareLimitExceeded):
+        return None
+
+
+class _ShareThrottle(SimpleRateThrottle):
+    """
+    Per address, for a passage in a licensed translation. These are plain
+    Django views, outside DRF's anonymous limit, and a licensed chapter not yet
+    cached is a call against the provider's shared monthly quota. A
+    self-hosted translation is read from our own database and is not limited,
+    so a verse going round a WhatsApp group is never turned away.
+    """
+
+    scope = 'bible_share'
+    rate = '60/min'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+
+
+def _licensed(translation):
+    """Read from a provider (and its quota) rather than our own database."""
+    return services.is_remote(translation)
+
+
+def _limited(request, book, chapter):
+    """A 429 when this address has asked for too many licensed passages, else None."""
+    asked = request.GET.get('t') or request.GET.get('translation')
+    translation = services.resolve_translation(asked) if asked else None
+    if translation is None or not _licensed(translation):
+        return None
+    throttle = _ShareThrottle()
+    if throttle.allow_request(request, None):
+        return None
+    response = HttpResponse('Too many requests. Try again in a minute.',
+                            status=429, content_type='text/plain')
+    wait = throttle.wait()
+    if wait:
+        response['Retry-After'] = str(int(wait) + 1)
+    return response
+
+
 class _Passage:
     """What a share link names, read from its address. `payload` is None when it cannot be shown."""
 
@@ -70,23 +123,16 @@ class _Passage:
         start, end = self.verse, self.end
         if not start:
             start, end = 1, CHAPTER_PREVIEW_VERSES
-        # Within the licence's cap: a link may ask for more than may be shown.
-        cap = self.translation.max_consecutive_verses
-        if cap and end and end - start + 1 > cap:
-            end = start + cap - 1
-        try:
-            return sharing.share_payload(self.translation, self.osis, self.chapter, start, end)
-        except (Unavailable, LookupError, sharing.ShareLimitExceeded):
-            pass
+        payload = _payload(self.translation, self.osis, self.chapter, start, end)
+        if payload is not None:
+            return payload
         # A licensed translation that cannot be read right now: the default's
         # words are better than no preview at all.
         fallback = services.default_translation()
         if fallback and fallback.pk != self.translation.pk:
-            try:
-                payload = sharing.share_payload(fallback, self.osis, self.chapter, start, end)
-            except (Unavailable, LookupError, sharing.ShareLimitExceeded):
-                return None
-            self.translation = fallback
+            payload = _payload(fallback, self.osis, self.chapter, start, end)
+            if payload is not None:
+                self.translation = fallback
             return payload
         return None
 
@@ -138,6 +184,9 @@ class VerseSharePageView(View):
     """`/bible/share/<book>/<chapter>/?verse=&end=&t=`: what a shared verse link opens."""
 
     def get(self, request, book, chapter):
+        limited = _limited(request, book, chapter)
+        if limited:
+            return limited
         passage = _Passage(request, book, chapter)
         if passage.payload is None:
             # Still somewhere to go: the reader, at the chapter when it exists.
@@ -172,16 +221,21 @@ class VerseShareCardView(View):
     """`/bible/share/<book>/<chapter>/card.jpg`: the verse as a picture."""
 
     def get(self, request, book, chapter):
-        passage = _Passage(request, book, chapter)
-        if passage.payload is None:
-            raise Http404
-        payload = passage.payload
-        key = (
-            f'bible:share-card:v1:{passage.translation.code}:{passage.osis}:'
-            f'{passage.chapter}:{payload["start_verse"]}:{payload["end_verse"]}'
-        )
+        # Keyed by the address asked for, so a card already drawn is served
+        # without reading the passage (or counting against the limit) again.
+        key = 'bible:share-card:v2:' + ':'.join(str(part).lower() for part in (
+            request.GET.get('t') or request.GET.get('translation') or '',
+            book, chapter, request.GET.get('verse') or '', request.GET.get('end') or '',
+        ))
         data = cache.get(key)
         if data is None:
+            limited = _limited(request, book, chapter)
+            if limited:
+                return limited
+            passage = _Passage(request, book, chapter)
+            if passage.payload is None:
+                raise Http404
+            payload = passage.payload
             try:
                 data = share_card.render(
                     payload['text'],

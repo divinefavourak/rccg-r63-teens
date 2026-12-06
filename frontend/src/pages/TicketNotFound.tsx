@@ -47,11 +47,15 @@ const STATUS: Record<string, { label: string; tone: string; note?: string }> = {
     waitlisted: {
         label: 'Waitlisted',
         tone: 'bg-surface-base text-content-secondary',
-        note: 'The event is full. You move up if a place opens.',
+        note: 'The event is full. The organisers will tell you if a place opens up for you.',
     },
     cancelled: { label: 'Cancelled', tone: 'bg-surface-base text-content-secondary' },
     no_show: { label: 'Did not attend', tone: 'bg-surface-base text-content-secondary' },
 };
+
+// A seat a coordinator bought in a group is claimed with its code in the app
+// (mobile/app/ticket/claim.tsx); the website has no claim form.
+const CLAIM_URL = 'https://app.thefaithtribe.live/ticket/claim';
 
 const BUTTON =
     'inline-flex h-12 items-center justify-center rounded-full bg-ink px-6 text-body-md-strong text-on-ink ' +
@@ -139,14 +143,19 @@ const CheckTicketStatus = () => {
             <div className={`${CARD} flex flex-col items-start gap-4 p-6 lg:p-8`}>
                 <h2 className="text-title-lg">Log in to see your tickets</h2>
                 <p className="text-body-md text-content-secondary">
-                    A ticket is kept in the account that registered for the event. Log in with that account and
-                    every ticket it holds is listed here, ready to open at the door.
+                    A ticket is kept in the account that registered for the event, or the one with the email it was
+                    registered under. Log in and every ticket is listed here, ready to open at the door.
                 </p>
                 <Link to="/login" state={{ from: { pathname: '/ticket-not-found' } }} className={BUTTON}>
                     Log in
                 </Link>
                 <p className="text-body-sm text-content-secondary">
-                    Registered by your parish or a coordinator? Ask them: the ticket is in their account.
+                    Registered by a coordinator or your parish? Log in with the email address they registered you
+                    with. Given a claim code instead?{' '}
+                    <a href={CLAIM_URL} className={PROSE_LINK}>
+                        Claim your ticket in the app
+                    </a>
+                    .
                 </p>
             </div>
         );

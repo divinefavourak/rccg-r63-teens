@@ -127,3 +127,42 @@ class VerseCardCopyrightTests(TestCase):
         data = share_card.render('Jesus wept.', 'John 11:35', 'XYZ', notice)
 
         self.assertTrue(data.startswith(b'\xff\xd8'))
+
+
+@override_settings(PUBLIC_API_URL='https://api.thefaithtribe.live')
+class VerseShareLimitTests(TestCase):
+
+    def setUp(self):
+        cache.clear()
+        self.web = import_web()
+
+    def test_a_range_is_cut_to_the_translations_own_cap(self):
+        """The default's cap, too, when the default stands in for a licensed one."""
+        from bible import share_views
+
+        self.web.max_consecutive_verses = 1
+        self.web.save()
+
+        payload = share_views._payload(self.web, 'John', 1, 1, 3)
+
+        self.assertEqual(len(payload['verses']), 1)
+        self.assertEqual(payload['reference'], 'John 1:1')
+
+    def test_a_licensed_passage_is_rate_limited_per_address(self):
+        from unittest import mock
+
+        url = reverse('bible-share-page', args=['John', 1])
+        with mock.patch('bible.share_views._licensed', return_value=True), \
+                mock.patch('bible.share_views._ShareThrottle.rate', '2/min'):
+            codes = [self.client.get(url, {'verse': 1, 't': 'WEB'}).status_code for _ in range(3)]
+
+        self.assertEqual(codes, [200, 200, 429])
+
+    def test_a_self_hosted_passage_is_not_limited(self):
+        from unittest import mock
+
+        url = reverse('bible-share-page', args=['John', 1])
+        with mock.patch('bible.share_views._ShareThrottle.rate', '2/min'):
+            codes = {self.client.get(url, {'verse': 1, 't': 'WEB'}).status_code for _ in range(4)}
+
+        self.assertEqual(codes, {200})
