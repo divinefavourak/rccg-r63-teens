@@ -120,6 +120,22 @@ class VerseCardCopyrightTests(TestCase):
         self.assertGreater(len(lines), 2)
         self.assertEqual(' '.join(lines), notice)
 
+    def test_a_word_wider_than_the_card_is_broken_not_run_off_the_edge(self):
+        from PIL import Image, ImageDraw
+
+        from bible import share_card
+
+        notice = 'Text used by permission. See https://example.org/' + 'licences/' * 30 + ' for terms.'
+        draw = ImageDraw.Draw(Image.new('RGB', (share_card.WIDTH, share_card.HEIGHT)))
+
+        font, _, lines = share_card.fit_note(draw, notice)
+
+        width = share_card.WIDTH - 2 * share_card.PAD - 120
+        for line in lines:
+            self.assertLessEqual(draw.textlength(line, font=font), width)
+        self.assertEqual(''.join(lines).replace(' ', ''), notice.replace(' ', ''))
+        share_card.render('Jesus wept.', 'John 11:35', 'XYZ', notice)
+
     def test_the_card_draws_with_a_long_notice(self):
         from bible import share_card
 

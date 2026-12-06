@@ -54,10 +54,27 @@ def _font(name, size):
     return ImageFont.truetype(str(ASSETS / f'{name}.ttf'), size)
 
 
+def _pieces(draw, word, font, width):
+    """`word` cut into pieces no wider than `width` (a long URL in a notice)."""
+    if draw.textlength(word, font=font) <= width:
+        return [word]
+    pieces, piece = [], ''
+    for char in word:
+        if piece and draw.textlength(piece + char, font=font) > width:
+            pieces.append(piece)
+            piece = char
+        else:
+            piece += char
+    if piece:
+        pieces.append(piece)
+    return pieces
+
+
 def _wrap(draw, text, font, width):
-    """`text` as lines no wider than `width`, broken between words."""
+    """`text` as lines no wider than `width`, broken between words (inside one only when it alone is wider)."""
     lines, line = [], ''
-    for word in text.split():
+    words = [p for w in text.split() for p in _pieces(draw, w, font, width)]
+    for word in words:
         candidate = f'{line} {word}' if line else word
         if draw.textlength(candidate, font=font) <= width:
             line = candidate
