@@ -102,3 +102,28 @@ class VerseShareCardTests(TestCase):
     def test_no_card_for_a_verse_with_no_text(self):
         response = self.client.get(reverse('bible-share-card', args=['John', 40]), {'verse': 1})
         self.assertEqual(response.status_code, 404)
+
+
+class VerseCardCopyrightTests(TestCase):
+    """A licence requires its whole copyright line: the card never cuts it."""
+
+    def test_a_long_notice_is_kept_whole(self):
+        from PIL import Image, ImageDraw
+
+        from bible import share_card
+
+        notice = ' '.join(['Used by permission of the publisher, all rights reserved.'] * 8)
+        draw = ImageDraw.Draw(Image.new('RGB', (share_card.WIDTH, share_card.HEIGHT)))
+
+        _, _, lines = share_card.fit_note(draw, notice)
+
+        self.assertGreater(len(lines), 2)
+        self.assertEqual(' '.join(lines), notice)
+
+    def test_the_card_draws_with_a_long_notice(self):
+        from bible import share_card
+
+        notice = ' '.join(['Used by permission of the publisher, all rights reserved.'] * 8)
+        data = share_card.render('Jesus wept.', 'John 11:35', 'XYZ', notice)
+
+        self.assertTrue(data.startswith(b'\xff\xd8'))

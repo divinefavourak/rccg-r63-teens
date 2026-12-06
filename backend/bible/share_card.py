@@ -36,6 +36,9 @@ LOGO = ASSETS / 'faith-tribe-logo.png'
 VERSE_SIZES = (84, 76, 68, 64, 58, 52, 46, 42, 38, 34, 31, 28)
 VERSE_LINE = 1.32
 
+# The copyright line: (font size, line step), the smaller for a longer notice.
+NOTE_SIZES = ((17, 24), (15, 21), (13, 18))
+
 
 @lru_cache(maxsize=None)
 def _font(name, size):
@@ -81,6 +84,22 @@ def _fit_verse(draw, text, width, height):
     return font, step, lines
 
 
+def fit_note(draw, text):
+    """
+    The font, line step and lines for the copyright line: all of it, never cut,
+    since a licence requires the whole notice. A long one gets a smaller size,
+    and the verse above gives up the room it takes.
+    """
+    if not text:
+        return None, 0, []
+    for size, step in NOTE_SIZES:
+        font = _font('Inter-Medium', size)
+        lines = _wrap(draw, text, font, WIDTH - 2 * PAD - 120)
+        if len(lines) <= 3:
+            break
+    return font, step, lines
+
+
 def render(text, reference, translation_code, copyright_line=''):
     """The card as JPEG bytes."""
     from PIL import Image, ImageDraw
@@ -97,14 +116,13 @@ def render(text, reference, translation_code, copyright_line=''):
     draw.text((PAD + 20, PAD + 15), label, font=label_font, fill=ON_INK, anchor='lm')
 
     # Bottom: reference and translation, the copyright line under them.
-    small = _font('Inter-Medium', 17)
-    note_lines = _wrap(draw, copyright_line, small, WIDTH - 2 * PAD - 120)[:2] if copyright_line else []
-    bottom = HEIGHT - PAD + 8 - len(note_lines) * 24
+    small, note_step, note_lines = fit_note(draw, copyright_line)
+    bottom = HEIGHT - PAD + 8 - len(note_lines) * note_step
     ref_font = _font('Inter-ExtraBold', 34)
     ref_text = f'{reference} · {translation_code}' if translation_code else reference
     draw.text((PAD, bottom), ref_text, font=ref_font, fill=INK, anchor='ls')
     for i, line in enumerate(note_lines):
-        draw.text((PAD, bottom + 28 + i * 24), line, font=small, fill=SOFT_INK, anchor='ls')
+        draw.text((PAD, bottom + 4 + (i + 1) * note_step), line, font=small, fill=SOFT_INK, anchor='ls')
 
     # The logo, bottom right: the round badge, cut from its square.
     if LOGO.exists():

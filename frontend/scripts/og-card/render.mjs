@@ -1,6 +1,7 @@
 // Renders og-image.html to public/og-image.jpg (1200x630 JPEG: chat apps do
-// not decode AVIF and are unreliable with WebP). Needs Playwright's Chromium:
-//   node scripts/og-card/render.mjs
+// not decode AVIF and are unreliable with WebP). Playwright is a dev dependency;
+// its Chromium comes from `npx playwright install chromium` once.
+//   npm run og-image
 import { chromium } from 'playwright';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
