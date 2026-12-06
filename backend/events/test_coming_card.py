@@ -1,0 +1,197 @@
+"""The "I'm coming" card a teen shares once they have registered (coming_card.py)."""
+import base64
+import io
+import shutil
+import tempfile
+from datetime import datetime, timezone as dt_timezone
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.cache import cache
+from django.test import override_settings
+from PIL import Image
+from rest_framework.test import APITestCase
+
+from events import coming_card
+from events.models import EventRegistration
+from events.test_registration_counters import make_event, make_registration
+from profiles.models import TeenProfile
+
+User = get_user_model()
+
+_LOCMEM = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
+
+
+def photo(colour=(200, 30, 30), size=(800, 600), fmt='JPEG', name='me.jpg'):
+    out = io.BytesIO()
+    Image.new('RGB', size, colour).save(out, fmt)
+    return SimpleUploadedFile(name, out.getvalue(), content_type=f'image/{fmt.lower()}')
+
+
+def decode(data_url):
+    prefix = 'data:image/jpeg;base64,'
+    assert data_url.startswith(prefix)
+    return Image.open(io.BytesIO(base64.b64decode(data_url[len(prefix):])))
+
+
+@override_settings(
+    CACHES=_LOCMEM,
+    PUBLIC_API_URL='https://api.example.com',
+    EVENT_LINK_BASE='https://www.example.com/e',
+)
+class ComingCardTests(APITestCase):
+
+    def setUp(self):
+        cache.clear()
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, ignore_errors=True)
+        storage = self.settings(
+            MEDIA_ROOT=self.media,
+            STORAGES={
+                **settings.STORAGES,
+                'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+            },
+        )
+        storage.enable()
+        self.addCleanup(storage.disable)
+
+        self.event = make_event(title='Teens Camp 2026', slug='teens-camp')
+        self.ada = User.objects.create_user(username='ada', email='ada@example.com', password='x')
+        self.registration = make_registration(self.event, user=self.ada)
+        self.client.force_authenticate(user=self.ada)
+
+    def url(self, registration=None):
+        return f'/api/v1/events/registrations/{(registration or self.registration).pk}/coming-card/'
+
+    def test_a_card_comes_back_as_a_picture_with_words_and_the_link(self):
+        response = self.client.post(self.url(), {'photo_source': 'none'}, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        card = decode(response.data['image'])
+        self.assertEqual(card.size, (coming_card.WIDTH, coming_card.HEIGHT))
+        self.assertEqual(response.data['share_url'], 'https://www.example.com/e/teens-camp')
+        self.assertIn('Teens Camp 2026', response.data['share_text'])
+        self.assertIn('https://www.example.com/e/teens-camp', response.data['share_text'])
+        self.assertTrue(response.data['share_text'].startswith('I’m coming to'))
+        self.assertTrue(response.data['filename'].endswith('.jpg'))
+        self.assertFalse(response.data['used_photo'])
+
+    def test_the_other_phrase_and_a_colour(self):
+        response = self.client.post(
+            self.url(), {'phrase': 'there', 'theme': 'pink', 'photo_source': 'none'}, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['share_text'].startswith('I’ll be there to'))
+        # The background is the colour asked for (a corner, clear of the rings).
+        corner = decode(response.data['image']).convert('RGB').getpixel((5, HEIGHT_NEAR_BOTTOM))
+        self.assertTrue(all(abs(a - b) < 12 for a, b in zip(corner, coming_card.THEMES['pink'])))
+
+    def test_an_uploaded_photo_is_used_and_not_kept(self):
+        response = self.client.post(
+            self.url(), {'photo_source': 'upload', 'photo': photo((10, 20, 230))}, format='multipart')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['used_photo'])
+        # The middle of the photo circle is the uploaded colour.
+        centre = decode(response.data['image']).convert('RGB').getpixel((540, 590))
+        self.assertTrue(all(abs(a - b) < 20 for a, b in zip(centre, (10, 20, 230))), centre)
+        # Nothing was written to storage.
+        stored = [p for p in __import__('pathlib').Path(self.media).rglob('*') if p.is_file()]
+        self.assertEqual(stored, [])
+
+    def test_the_profile_photo_is_used_when_there_is_one(self):
+        TeenProfile.objects.create(
+            user=self.ada, gender='female', avatar=photo((240, 240, 0), name='ada.png', fmt='PNG'))
+
+        response = self.client.post(self.url(), {'photo_source': 'profile'}, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['used_photo'])
+        centre = decode(response.data['image']).convert('RGB').getpixel((540, 590))
+        self.assertTrue(all(abs(a - b) < 20 for a, b in zip(centre, (240, 240, 0))), centre)
+
+    def test_without_a_profile_photo_the_card_shows_an_initial(self):
+        response = self.client.post(self.url(), {}, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['used_photo'])
+
+    def test_an_upload_must_be_a_picture(self):
+        junk = SimpleUploadedFile('me.jpg', b'not a picture', content_type='image/jpeg')
+        response = self.client.post(
+            self.url(), {'photo_source': 'upload', 'photo': junk}, format='multipart')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('photo', response.data)
+
+    def test_upload_without_a_photo_is_refused(self):
+        response = self.client.post(self.url(), {'photo_source': 'upload'}, format='multipart')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('photo', response.data)
+
+    def test_unknown_choices_are_refused(self):
+        response = self.client.post(
+            self.url(), {'phrase': 'maybe', 'theme': 'plaid', 'photo_source': 'x'}, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(set(response.data), {'phrase', 'theme', 'photo_source'})
+
+    def test_a_registration_made_for_my_email_is_mine_too(self):
+        leader = User.objects.create_user(username='leader', email='l@example.com', password='x')
+        filed = make_registration(make_event(slug='retreat'), user=leader)
+
+        response = self.client.post(self.url(filed), {'photo_source': 'none'}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_someone_elses_registration_is_not_found_even_for_an_admin(self):
+        admin = User.objects.create_superuser(
+            username='admin', email='admin@example.com', password='x')
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.post(self.url(), {'photo_source': 'none'}, format='json')
+        self.assertEqual(response.status_code, 404)
+
+    def test_a_cancelled_registration_makes_no_card(self):
+        self.registration.status = EventRegistration.Status.CANCELLED
+        self.registration.save(update_fields=['status'])
+
+        response = self.client.post(self.url(), {'photo_source': 'none'}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_a_login_is_needed(self):
+        self.client.force_authenticate(user=None)
+        response = self.client.post(self.url(), {}, format='json')
+        self.assertEqual(response.status_code, 401)
+
+
+HEIGHT_NEAR_BOTTOM = coming_card.HEIGHT - 5
+
+
+class WordsTests(APITestCase):
+
+    def test_one_day_shows_the_time(self):
+        event = make_event(
+            start_datetime=datetime(2026, 12, 19, 9, 0, tzinfo=dt_timezone.utc),
+            end_datetime=datetime(2026, 12, 19, 15, 0, tzinfo=dt_timezone.utc),
+            timezone_name='Africa/Lagos',
+        )
+        self.assertEqual(coming_card.when_label(event), 'Sat 19 Dec · 10:00 AM')
+
+    def test_several_days_show_the_span(self):
+        event = make_event(
+            start_datetime=datetime(2026, 12, 18, 15, 0, tzinfo=dt_timezone.utc),
+            end_datetime=datetime(2026, 12, 20, 12, 0, tzinfo=dt_timezone.utc),
+            timezone_name='Africa/Lagos',
+        )
+        self.assertEqual(coming_card.when_label(event), 'Fri 18 – Sun 20 Dec')
+
+    def test_emoji_are_left_out_of_the_picture(self):
+        self.assertEqual(coming_card._clean('Teens Camp 🔥🔥 2026'), 'Teens Camp 2026')
+
+    def test_a_long_title_is_cut_to_two_lines(self):
+        font = coming_card._font(44, 800)
+        lines = coming_card._wrap('word ' * 60, font, 500, 2)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[-1].endswith('…'))
+        self.assertTrue(all(font.getlength(line) <= 500 for line in lines))

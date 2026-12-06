@@ -73,7 +73,8 @@ type Props = {
     event: Event;
     prefill: Prefill;
     onClose: () => void;
-    onRegistered: () => void;
+    /** Called with the new registration's id, for the "I'm coming" card. */
+    onRegistered: (registrationId: string) => void;
 };
 
 const Field = ({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) => (
@@ -151,12 +152,12 @@ const EventRegistrationDialog = ({ event, prefill, onClose, onRegistered }: Prop
         }
         setSubmitting(true);
         try {
-            await api.post(`/events/events/${event.id}/register/`, {
+            const { data } = await api.post<{ id: string }>(`/events/events/${event.id}/register/`, {
                 ...form,
                 attendee_age: Number(form.attendee_age),
             });
             toast.success('Registered. A confirmation is on its way to your email.');
-            onRegistered();
+            onRegistered(data.id);
         } catch (error: unknown) {
             const detail = (error as { response?: { data?: unknown } })?.response?.data;
             const msg = detail

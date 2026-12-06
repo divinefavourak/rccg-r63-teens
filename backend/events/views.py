@@ -1,9 +1,12 @@
 """
 Views for the events app (events, registrations, check-ins).
 """
+import uuid
+
 from rest_framework import viewsets, generics, status, permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from django.utils import timezone
 from decimal import Decimal
 
@@ -22,8 +25,10 @@ from django.db.models import ProtectedError, RestrictedError
 from . import batches
 from . import bedspaces
 from . import checkin
+from . import coming_card
 from . import notifications as event_notifications
 from . import scoping
+from . import share
 from .email_service import EventEmailService
 from .models import (
     Event, EventRegistration, BulkUpload, Hostel, RegistrationAuditLog, RegistrationBatch,
@@ -376,6 +381,19 @@ class EventViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
+class _ComingCardThrottle(UserRateThrottle):
+    """Per teen, at the `coming_card` rate: drawing a card costs a moment of CPU."""
+    scope = 'coming_card'
+
+
+def _is_uuid(value):
+    try:
+        uuid.UUID(str(value))
+    except ValueError:
+        return False
+    return True
+
+
 def own_registrations(user):
     """
     The registrations that belong to ``user``: filed under their account, or
@@ -450,6 +468,79 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(pk__in=own_registrations(owner).values('pk'))
             return queryset
         return self.queryset.filter(pk__in=own_registrations(user).values('pk'))
+
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='coming-card',
+        throttle_classes=[_ComingCardThrottle],
+    )
+    def coming_card(self, request, pk=None):
+        """
+        The "I'm coming" card for one of the caller's own registrations: a
+        picture to post to a status or a story (`coming_card.py`).
+
+        Takes `phrase` (coming | there), `theme` (green | amber | violet | pink
+        | sky), and `photo_source`: `profile` for the teen's own photo,
+        `upload` with a `photo` file for another, or `none` for their initial.
+        The uploaded photo is not kept. Answers with the card as a data URL,
+        the words to share with it and the event's link.
+        """
+        # Only the teen's own: an event manager can open anyone's registration
+        # here, but a card in someone else's name is not theirs to make.
+        registration = (
+            own_registrations(request.user)
+            .select_related('event', 'user')
+            .filter(pk=pk)
+            .first()
+            if _is_uuid(pk) else None
+        )
+        if registration is None:
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if registration.status not in EventRegistration.HOLDS_A_PLACE:
+            return Response(
+                {'detail': 'Only a registration that holds a place can make a card.'},
+                status=status.HTTP_400_BAD_REQUEST)
+
+        phrase = request.data.get('phrase') or coming_card.DEFAULT_PHRASE
+        theme = request.data.get('theme') or coming_card.DEFAULT_THEME
+        source = request.data.get('photo_source') or 'profile'
+        errors = {}
+        if phrase not in coming_card.PHRASES:
+            errors['phrase'] = [f'Choose one of: {", ".join(coming_card.PHRASES)}.']
+        if theme not in coming_card.THEMES:
+            errors['theme'] = [f'Choose one of: {", ".join(coming_card.THEMES)}.']
+        if source not in ('profile', 'upload', 'none'):
+            errors['photo_source'] = ['Choose one of: profile, upload, none.']
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+
+        photo = None
+        if source == 'upload':
+            upload = request.FILES.get('photo')
+            if upload is None:
+                return Response({'photo': ['Choose a photo to use.']},
+                                status=status.HTTP_400_BAD_REQUEST)
+            try:
+                photo = coming_card.open_upload(upload)
+            except coming_card.PhotoError as exc:
+                return Response({'photo': [str(exc)]}, status=status.HTTP_400_BAD_REQUEST)
+        elif source == 'profile':
+            photo = coming_card.profile_photo(request.user)
+
+        event = registration.event
+        link = share.link(event, request)
+        jpeg = coming_card.render(
+            registration, phrase=phrase, theme=theme, photo=photo, link=link)
+        return Response({
+            'image': coming_card.data_url(jpeg),
+            'filename': coming_card.filename(event),
+            'share_text': coming_card.share_text(event, phrase, link),
+            'share_url': link,
+            # The profile was asked for and there was none: the card shows the
+            # teen's initial, and the client can offer to add a photo.
+            'used_photo': photo is not None,
+        })
 
     @action(detail=False, methods=['get'])
     def mine(self, request):

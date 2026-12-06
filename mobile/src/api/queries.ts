@@ -7,6 +7,8 @@ import { STALE } from './config';
 import { readChapter, readList, writeChapter, writeList } from '../data/bibleStore';
 import type {
   AppNotification,
+  ComingCard,
+  ComingCardInput,
   BatchDetail,
   BatchInput,
   BatchQuote,
@@ -395,6 +397,35 @@ export function useToggleFavorite() {
       if (context?.previous) qc.setQueryData(keys.favorites, context.previous);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: keys.favorites }),
+  });
+}
+
+/**
+ * Draw an "I'm coming" card for one of the teen's registrations
+ * (`events/coming_card.py`). Nothing is cached: the card comes back in the
+ * answer, and a photo chosen for it is not kept on the server.
+ */
+export function useComingCard() {
+  return useMutation({
+    mutationFn: async ({ registration, photo, ...choices }: ComingCardInput) => {
+      const path = `/events/registrations/${registration}/coming-card/`;
+      if (choices.photo_source !== 'upload' || !photo) {
+        return api.post<ComingCard>(path, choices);
+      }
+      const body = new FormData();
+      body.append('phrase', choices.phrase);
+      body.append('theme', choices.theme);
+      body.append('photo_source', 'upload');
+      // As in useUploadAvatar: Expo's fetch sends an expo-file-system File,
+      // and the web picker already holds the browser's own.
+      const file =
+        photo.file ??
+        (Platform.OS === 'web'
+          ? await (await fetch(photo.uri)).blob()
+          : (new File(photo.uri) as unknown as Blob));
+      body.append('photo', file, photo.fileName ?? `photo.${extensionFor(photo.mimeType)}`);
+      return api.post<ComingCard>(path, body);
+    },
   });
 }
 

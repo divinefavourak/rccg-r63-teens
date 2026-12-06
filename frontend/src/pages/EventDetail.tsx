@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { m } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { Calendar, Clock, Globe, Mail, MapPin, Phone, Ticket } from 'lucide-react';
+import { Calendar, Clock, Globe, Mail, Megaphone, MapPin, Phone, Ticket } from 'lucide-react';
 import api from '../api/axios';
 import { type Event } from '../types';
 import { useAuthContext } from '../context/AuthContext';
@@ -12,6 +12,7 @@ import SitePage, { CARD, PROSE_LINK, Section } from '../components/site/SitePage
 import PageHeader from '../components/site/PageHeader';
 import { NextLinks } from '../components/site/ContentBlocks';
 import EventRegistrationDialog, { type Prefill } from '../components/site/EventRegistrationDialog';
+import ComingCardDialog from '../components/site/ComingCardDialog';
 import { IN_VIEW, fadeUp, stagger } from '../components/site/motion';
 import { OBJECTS } from '../assets/site';
 import { eventLd } from '../../seo/schema.mjs';
@@ -44,7 +45,12 @@ const EventDetail = () => {
     const [loaded, setLoaded] = useState<{ id: string; event: Event } | null>(null);
     const event = loaded && loaded.id === id ? loaded.event : null;
     const [dialogOpen, setDialogOpen] = useState(false);
-    const [registered, setRegistered] = useState(false);
+    // The signed-in user's registration for this event: made just now, or
+    // found among theirs. Its id is what the "I'm coming" card is made from.
+    const [registration, setRegistration] = useState<{ eventId: string; id: string } | null>(null);
+    const registrationId = registration && registration.eventId === id ? registration.id : null;
+    const registered = registrationId !== null;
+    const [cardOpen, setCardOpen] = useState(false);
     // Read once per visit. Registration state should not flip mid-render.
     const [now] = useState(() => Date.now());
 
@@ -65,11 +71,39 @@ const EventDetail = () => {
         };
     }, [id, navigate]);
 
+    // Already registered, on an earlier visit or in the app: say so, and
+    // offer the card. Only a place that is still held counts.
+    useEffect(() => {
+        let cancelled = false;
+        if (!id || !user) return;
+        api.get('/events/registrations/mine/')
+            .then(({ data }) => {
+                const list: { id: string; event: string; status: string }[] = Array.isArray(data) ? data : data.results || [];
+                const mine = list.find(
+                    (r) => r.event === id && ['pending', 'confirmed', 'checked_in', 'attended'].includes(r.status),
+                );
+                if (!cancelled && mine) setRegistration({ eventId: id, id: mine.id });
+            })
+            .catch(() => {
+                // Not knowing only hides the card; the page still works.
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [id, user]);
+
     const closeDialog = useCallback(() => setDialogOpen(false), []);
-    const onRegistered = useCallback(() => {
-        setDialogOpen(false);
-        setRegistered(true);
-    }, []);
+    const closeCard = useCallback(() => setCardOpen(false), []);
+    const onRegistered = useCallback(
+        (newId: string) => {
+            setDialogOpen(false);
+            if (!id) return;
+            setRegistration({ eventId: id, id: newId });
+            // The moment to tell friends is right now.
+            setCardOpen(true);
+        },
+        [id],
+    );
 
     const openDialog = () => {
         if (!user) {
@@ -342,9 +376,21 @@ const EventDetail = () => {
 
                         <m.div variants={fadeUp}>
                             {registered ? (
-                                <p className="rounded-full bg-pop-green px-5 py-4 text-center text-body-md-strong text-pop-on">
-                                    You are registered
-                                </p>
+                                <div className="flex flex-col gap-3">
+                                    <p className="rounded-full bg-pop-green px-5 py-4 text-center text-body-md-strong text-pop-on">
+                                        You are registered
+                                    </p>
+                                    {!started && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setCardOpen(true)}
+                                            className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-full bg-ink text-body-md-strong text-on-ink transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                                        >
+                                            <Megaphone size={18} aria-hidden />
+                                            Share that you’re coming
+                                        </button>
+                                    )}
+                                </div>
                             ) : byCoordinator && !started ? (
                                 <p className="rounded-3xl bg-surface-sunken px-5 py-4 text-center text-body-sm text-content-secondary">
                                     Coordinators register people for this event. Ask yours for a code, then
@@ -390,6 +436,10 @@ const EventDetail = () => {
 
             {dialogOpen && (
                 <EventRegistrationDialog event={event} prefill={prefill} onClose={closeDialog} onRegistered={onRegistered} />
+            )}
+
+            {cardOpen && registrationId && (
+                <ComingCardDialog registrationId={registrationId} eventTitle={event.title} onClose={closeCard} />
             )}
         </SitePage>
     );
