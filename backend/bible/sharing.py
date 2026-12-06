@@ -23,6 +23,8 @@ composes it into the design system's templates (`docs/10-design-system.md`). The
 backend owns what is *legally* correct to display; the client owns what it looks
 like.
 """
+from urllib.parse import quote
+
 from django.conf import settings
 
 from . import references, services
@@ -36,7 +38,7 @@ def app_name():
     return getattr(settings, 'APP_NAME', None) or 'Faith Tribe'
 
 
-def deep_link(book_osis, chapter, start_verse=None, end_verse=None):
+def deep_link(book_osis, chapter, start_verse=None, end_verse=None, translation_code=None):
     """
     A link back into the reader at this passage.
 
@@ -44,13 +46,22 @@ def deep_link(book_osis, chapter, start_verse=None, end_verse=None):
     survive a re-import, and must resolve in *any* translation the recipient
     happens to read in (`docs/08-bible-experience.md` §10 — position is preserved
     across translations by OSIS code).
+
+    `t` names the translation the words were shared in, so the link's preview
+    (`share_views.py`) shows those words, not the default translation's. An old
+    link without it still works, in the default.
     """
     base = (getattr(settings, 'FRONTEND_URL', None) or '').rstrip('/')
     path = f'/bible/{book_osis}/{chapter}'
+    query = []
     if start_verse:
-        path = f'{path}?verse={start_verse}'
+        query.append(f'verse={start_verse}')
         if end_verse and end_verse != start_verse:
-            path = f'{path}&end={end_verse}'
+            query.append(f'end={end_verse}')
+    if translation_code:
+        query.append(f't={quote(translation_code, safe="")}')
+    if query:
+        path = f'{path}?{"&".join(query)}'
     return f'{base}{path}' if base else path
 
 
@@ -92,7 +103,7 @@ def share_payload(translation, book_osis, chapter, start_verse=None, end_verse=N
     )
 
     text = ' '.join(verse.text.strip() for verse in verses).strip()
-    link = deep_link(book_osis, chapter, start_verse, end_verse)
+    link = deep_link(book_osis, chapter, start_verse, end_verse, translation.code)
 
     # The format docs/08 §3 specifies by example:
     #   "For God so loved…" — John 3:16 (WEB), via Faith Tribe

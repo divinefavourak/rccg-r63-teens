@@ -100,12 +100,12 @@ function App() {
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/help" element={<Help />} />
+          <Route path="/ticket-not-found" element={<CheckTicketStatus />} />
 
           {/* Public Routes with layout (Navbar + Footer from PublicLayout) */}
           <Route element={<PublicLayout />}>
             <Route path="/get-ticket" element={<TicketForm />} />
             <Route path="/ticket-preview" element={<TicketPreview />} />
-            <Route path="/ticket-not-found" element={<CheckTicketStatus />} />
             <Route path="/payment" element={<PaymentPage />} />
             <Route path="/payment/callback" element={<PaymentCallback />} />
             <Route path="/upload-payment" element={<UploadPayment />} />

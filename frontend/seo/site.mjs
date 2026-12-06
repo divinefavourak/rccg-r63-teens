@@ -55,7 +55,10 @@ export const SITE = {
 
   /** Social cards. JPEG because X, WhatsApp and LinkedIn do not decode WebP reliably. */
   image: {
-    path: '/og-image.jpg',
+    // `?v=` changes with the picture: chat apps keep a preview image by its
+    // address, so a new card under the old one would go unseen for weeks.
+    // Drawn from scripts/og-card/og-image.html.
+    path: '/og-image.jpg?v=2',
     width: 1200,
     height: 630,
     type: 'image/jpeg',

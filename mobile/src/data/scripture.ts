@@ -79,7 +79,10 @@ export function shareWords(
   quoted: Quoted & { book: string; chapter: number; verse: number },
   licence?: { attribution_required?: boolean; copyright_notice?: string | null } | null,
 ): string {
-  const link = `${SITE}/bible/${quoted.book}/${quoted.chapter}?verse=${quoted.verse}`;
+  // `t` is the translation the words are in, so the link's preview (the verse
+  // card, backend bible/share_views.py) shows these words, not the default's.
+  const translation = quoted.code ? `&t=${encodeURIComponent(quoted.code)}` : '';
+  const link = `${SITE}/bible/${quoted.book}/${quoted.chapter}?verse=${quoted.verse}${translation}`;
   // The licence goes after the link, so copyWords is called without it here.
   let words = `${copyWords(quoted)}, via Faith Tribe\n${link}`;
   if (licence?.attribution_required && licence.copyright_notice) {
