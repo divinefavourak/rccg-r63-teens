@@ -16,7 +16,7 @@ class UserModelTests(TestCase):
             last_name='Doe',
             phone='+1234567890',
             role=User.Role.COORDINATOR,
-            province=User.Province.LAGOS_PROVINCE_9
+            province='Lagos Province 9'
         )
 
         self.assertEqual(user.username, 'coordinator1')
@@ -52,7 +52,7 @@ class AuthenticationTests(APITestCase):
             first_name='Test',
             last_name='User',
             role=User.Role.COORDINATOR,
-            province=User.Province.LAGOS_PROVINCE_9
+            province='Lagos Province 9'
         )
 
     def test_login(self):

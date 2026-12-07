@@ -6,8 +6,8 @@
  * mismatch is a 400. Kept together here so there is one place to reconcile
  * when the hierarchy changes.
  *
- * Source: `profiles/models.py` (province, gender) and the registration
- * serializer's guardian fields.
+ * Source: `profiles/models.py` (gender) and the registration serializer's
+ * guardian fields.
  */
 
 export interface Option {
@@ -15,16 +15,26 @@ export interface Option {
   label: string;
 }
 
-/** `TeenProfile.province` choices, verbatim. */
-export const PROVINCES: Option[] = [
-  { value: 'lagos_province_9', label: 'Lagos Province 9' },
-  { value: 'lagos_province_28', label: 'Lagos Province 28' },
-  { value: 'lagos_province_69', label: 'Lagos Province 69' },
-  { value: 'lagos_province_84', label: 'Lagos Province 84' },
-  { value: 'lagos_province_86', label: 'Lagos Province 86' },
-  { value: 'lagos_province_104', label: 'Lagos Province 104' },
-  { value: 'regional_hq', label: 'Regional Headquarter' },
-];
+/**
+ * Province is not a fixed list any more: it is any province in the church tree,
+ * stored by name (`useProvinceOptions` in api/queries.ts). These are the slugs
+ * the field held before, so an older saved value still reads as a name.
+ */
+const LEGACY_PROVINCE_LABELS: Record<string, string> = {
+  lagos_province_9: 'Lagos Province 9',
+  lagos_province_28: 'Lagos Province 28',
+  lagos_province_69: 'Lagos Province 69',
+  lagos_province_84: 'Lagos Province 84',
+  lagos_province_86: 'Lagos Province 86',
+  lagos_province_104: 'Lagos Province 104',
+  regional_hq: 'Regional Headquarter',
+};
+
+/** A stored province value as a name. */
+export function provinceName(value: string | null | undefined): string {
+  const v = (value ?? '').trim();
+  return LEGACY_PROVINCE_LABELS[v] ?? v;
+}
 
 /** `TeenProfile.gender` choices, verbatim. */
 export const GENDERS: Option[] = [

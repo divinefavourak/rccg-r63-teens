@@ -13,7 +13,30 @@ from .models import HierarchyNode, NodeType, child_type_of, validate_parent_chil
 __all__ = [
     'child_type_of', 'validate_parent_child', 'create_root', 'add_child',
     'get_or_create_child', 'move_node', 'is_ancestor_or_self', 'subtree_node_ids',
+    'default_region_name', 'find_region',
 ]
+
+
+def default_region_name(name=None):
+    """The region a command works in when it is not told: ``name``, else the
+    ``DEFAULT_REGION_NAME`` setting, else the tree's only region. '' when none
+    of those settles it (no regions, or several and no setting).
+    """
+    from django.conf import settings
+
+    name = (name or getattr(settings, 'DEFAULT_REGION_NAME', '') or '').strip()
+    if name:
+        return name
+    regions = list(HierarchyNode.objects.filter(node_type=NodeType.REGION)
+                   .values_list('name', flat=True)[:2])
+    return regions[0] if len(regions) == 1 else ''
+
+
+def find_region(name):
+    """The region node called ``name`` (any case), or None."""
+    if not name:
+        return None
+    return HierarchyNode.objects.filter(node_type=NodeType.REGION, name__iexact=name.strip()).first()
 
 
 @transaction.atomic
@@ -34,6 +57,9 @@ def create_root(name, node_type=NodeType.NATIONAL, code='', slug=''):
 def add_child(parent, node_type, name, code='', slug=''):
     """Add a child node under ``parent`` after enforcing the level invariant."""
     validate_parent_child(parent.node_type, node_type)
+    if NodeType(node_type) == NodeType.PROVINCE:
+        from .provinces import check_unique_province_name
+        check_unique_province_name(name)
     return parent.add_child(
         node_type=node_type,
         name=name,

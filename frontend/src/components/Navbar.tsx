@@ -144,7 +144,7 @@ const Navbar = () => {
                 Faith Tribe
               </span>
               <span className="text-[10px] text-primary-600 dark:text-primary-400 font-bold tracking-widest uppercase mt-0.5">
-                RCCG Region 63
+                RCCG Junior Church
               </span>
             </div>
           </Link>

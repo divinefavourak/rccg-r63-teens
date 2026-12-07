@@ -59,7 +59,7 @@ export const emailService = {
   We look forward to seeing you at the event!
   
   Blessings,
-  RCCG Region 63 Junior Church Team
+  RCCG Junior Church Team
         `.trim()
       }),
   
@@ -81,7 +81,7 @@ export const emailService = {
   Thank you for your understanding.
   
   Blessings,
-  RCCG Region 63 Junior Church Team
+  RCCG Junior Church Team
         `.trim()
       }),
   
@@ -107,7 +107,7 @@ export const emailService = {
   We're excited to have you join us for this life-changing experience!
   
   See you there!
-  RCCG Region 63 Junior Church Team
+  RCCG Junior Church Team
         `.trim()
       })
     }

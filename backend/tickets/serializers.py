@@ -1,3 +1,4 @@
+from hierarchy.provinces import validate_province
 from rest_framework import serializers
 from django.core.validators import EmailValidator
 from .models import Ticket, BulkUpload, TicketAuditLog, CheckInRecord
@@ -53,6 +54,9 @@ class TicketSerializer(serializers.ModelSerializer):
             'qr_code', 'payment_status', 'proof_of_payment'
         ]
     
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_province = staticmethod(validate_province)
+
     def validate(self, data):
         """Additional validation logic"""
         age = data.get('age', self.instance.age if self.instance else None)
@@ -105,6 +109,9 @@ class TicketCreateSerializer(serializers.ModelSerializer):
             'parent_relationship': {'required': True},
         }
     
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_province = staticmethod(validate_province)
+
     def validate_email(self, value):
         if value:
             validator = EmailValidator()
@@ -129,6 +136,9 @@ class TicketUpdateSerializer(serializers.ModelSerializer):
             'parent_name', 'parent_email', 'parent_phone', 'parent_relationship',
             'notes'
         ]
+
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_province = staticmethod(validate_province)
 
 
 class TicketStatusUpdateSerializer(serializers.Serializer):

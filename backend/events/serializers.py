@@ -1,6 +1,7 @@
 """
 Serializers for the events app (events, registrations, bulk uploads).
 """
+from hierarchy.provinces import validate_province
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
@@ -487,6 +488,9 @@ class EventRegistrationDetailSerializer(serializers.ModelSerializer):
             'updated_at',
         ]
 
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_attendee_province = staticmethod(validate_province)
+
 
 class EventRegistrationCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating a registration."""
@@ -541,6 +545,9 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
             # anyone claims them. A teen registering themself still gives it.
             'attendee_age': {'required': True, 'allow_null': False},
         }
+
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_attendee_province = staticmethod(validate_province)
 
     ALREADY_REGISTERED = (
         'This email address is already registered for this event. '

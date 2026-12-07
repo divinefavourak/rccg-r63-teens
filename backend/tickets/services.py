@@ -133,7 +133,7 @@ class EmailService:
     @staticmethod
     def send_ticket_approved(ticket):
         """Send ticket approval email with QR code and premium design"""
-        subject = f"🎉 You're Approved! RCCG R63 December Campout - {ticket.ticket_id}"
+        subject = f"🎉 You're Approved! RCCG December Campout - {ticket.ticket_id}"
         
         # Get QR code as base64
         qr_code_base64 = None
@@ -169,7 +169,7 @@ class EmailService:
     @staticmethod
     def send_payment_reminder(ticket):
         """Send payment reminder email with upload instructions"""
-        subject = f"⏰ Payment Reminder - R63 December Campout - {ticket.ticket_id}"
+        subject = f"⏰ Payment Reminder - December Campout - {ticket.ticket_id}"
         
         frontend_url = getattr(settings, 'FRONTEND_URL', None) or 'https://www.thefaithtribe.live'
         
@@ -193,7 +193,7 @@ class EmailService:
     @staticmethod
     def send_welcome_email(ticket):
         """Send welcome email with event details"""
-        subject = f"🎄 Welcome to R63 December Campout - THE PRICELESS GIFT!"
+        subject = f"🎄 Welcome to December Campout - THE PRICELESS GIFT!"
         
         frontend_url = getattr(settings, 'FRONTEND_URL', None) or 'https://www.thefaithtribe.live'
         
@@ -217,7 +217,7 @@ class EmailService:
     @staticmethod
     def send_final_instructions(ticket, event_location="Redemption City"):
         """Send final instructions email before the event"""
-        subject = f"📋 Final Instructions - R63 December Campout"
+        subject = f"📋 Final Instructions - December Campout"
         
         frontend_url = getattr(settings, 'FRONTEND_URL', None) or 'https://www.thefaithtribe.live'
         
@@ -372,7 +372,7 @@ class EmailService:
             <div style="margin: 20px 0;">
                 {message_html}
             </div>
-            <p>Best regards,<br>RCCG Region 63 Junior Church Team</p>
+            <p>Best regards,<br>RCCG Junior Church Team</p>
         </body>
         </html>
         """
@@ -543,7 +543,7 @@ class PDFService:
         story.append(Paragraph("<b>Terms & Conditions:</b>", styles['Heading4']))
         
         terms = [
-            "1. This ticket is non-transferable and valid for the RCCG Region 63 Teens Event only.",
+            "1. This ticket is non-transferable and valid for this event only.",
             "2. Present this ticket or QR code at the entrance for verification.",
             "3. Keep this ticket safe; lost tickets cannot be replaced.",
             "4. All attendees must comply with event rules and regulations.",

@@ -168,7 +168,7 @@ class SignupTests(APITestCase):
         self.assertEqual(user.parish, 'Victory House')
         self.assertEqual(user.zone, 'Zone 4')
         self.assertEqual(user.area, 'Area 2')
-        self.assertEqual(user.province, User.Province.LAGOS_PROVINCE_69)
+        self.assertEqual(user.province, 'Lagos Province 69')
 
     def test_complete_rejects_an_unknown_church(self):
         self._start()

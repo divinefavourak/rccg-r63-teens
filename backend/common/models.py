@@ -201,14 +201,3 @@ class ViewableMixin(models.Model):
         self.__class__.objects.filter(pk=self.pk).update(
             view_count=models.F('view_count') + 1
         )
-
-
-class Province(models.TextChoices):
-    """Church province choices - shared across apps."""
-    LAGOS_PROVINCE_9 = 'lagos_province_9', 'Lagos Province 9'
-    LAGOS_PROVINCE_28 = 'lagos_province_28', 'Lagos Province 28'
-    LAGOS_PROVINCE_69 = 'lagos_province_69', 'Lagos Province 69'
-    LAGOS_PROVINCE_84 = 'lagos_province_84', 'Lagos Province 84'
-    LAGOS_PROVINCE_86 = 'lagos_province_86', 'Lagos Province 86'
-    LAGOS_PROVINCE_104 = 'lagos_province_104', 'Lagos Province 104'
-    REGIONAL_HQ = 'regional_hq', 'Regional Headquarter'

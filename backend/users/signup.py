@@ -274,9 +274,8 @@ def _unique_username(first_name):
 def _church_fields(node):
     """Names for the legacy free-text church fields, from the chosen node up.
 
-    Returns ``(fields, province_choice)``. ``province`` on User and TeenProfile
-    is a choices field, so it is only filled when the node's name is one of
-    those choices; a region added later simply leaves it blank.
+    Returns ``(fields, province)``: the province is the name of the province
+    node above the chosen church, in whichever region it is.
     """
     from hierarchy.models import NodeType
 
@@ -285,10 +284,9 @@ def _church_fields(node):
     if node is None:
         return fields, province
 
-    labels = {label.lower(): value for value, label in User.Province.choices}
     for step in [*node.get_ancestors(), node]:
         if step.node_type == NodeType.PROVINCE:
-            province = labels.get(step.name.strip().lower())
+            province = step.name
         elif step.node_type in (NodeType.ZONE, NodeType.AREA, NodeType.PARISH):
             fields[step.node_type] = step.name[:100]
     return fields, province

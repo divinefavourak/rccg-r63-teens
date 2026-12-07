@@ -426,6 +426,7 @@ class VerifyDeploymentCommandTests(TestCase):
         self.assertEqual(strict_code, 1)
 
 
+@override_settings(DEFAULT_REGION_NAME='Region 63')
 class BootstrapProductionTests(TestCase):
 
     def test_bootstrap_seeds_rbac_and_builds_the_tree(self):
@@ -433,7 +434,7 @@ class BootstrapProductionTests(TestCase):
         from hierarchy.models import HierarchyNode
         from identity.models import Membership, Role, RoleAssignment
 
-        make_user('admin-user', role='admin', province='lagos_province_9')
+        make_user('admin-user', role='admin', province='Lagos Province 9')
         make_user('teen-user', role='teen')
 
         out = StringIO()
@@ -451,7 +452,7 @@ class BootstrapProductionTests(TestCase):
         from hierarchy.models import HierarchyNode
         from identity.models import Membership
 
-        make_user('admin-user', role='admin', province='lagos_province_9')
+        make_user('admin-user', role='admin', province='Lagos Province 9')
 
         for _ in range(2):
             try:
@@ -482,7 +483,7 @@ class BootstrapProductionTests(TestCase):
         from identity.models import Permission, RoleAssignment
         from identity.permissions_registry import ALL_PERMISSION_CODES
 
-        make_user('admin-user', role='admin', province='lagos_province_9')
+        make_user('admin-user', role='admin', province='Lagos Province 9')
         dropped = ALL_PERMISSION_CODES[-1]
         Permission.objects.filter(code=dropped).delete()
 

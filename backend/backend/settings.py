@@ -805,3 +805,8 @@ CELERY_TASK_ALWAYS_EAGER = os.getenv('CELERY_TASK_ALWAYS_EAGER', '').lower() in 
 SCHEDULER_SECRET = os.getenv('SCHEDULER_SECRET', '')
 
 # Celery Beat schedule is defined in backend/celery.py
+# The region management commands (derive_hierarchy, import_hierarchy,
+# bootstrap_production) work in when no --region-name is given. Unset is fine
+# while the tree has a single region: they use that one. Once there are
+# several, set this to the region that people with no church on file belong to.
+DEFAULT_REGION_NAME = os.getenv('DEFAULT_REGION_NAME', '').strip()

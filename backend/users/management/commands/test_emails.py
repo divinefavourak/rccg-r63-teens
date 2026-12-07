@@ -273,7 +273,7 @@ def _make_mock_user(email):
         first_name='Test',
         last_name='User',
         role='coordinator',
-        province='lagos_province_9',
+        province='Lagos Province 9',
         profile_picture=None,
         email_notifications=True,
         password='pbkdf2_sha256$mock',

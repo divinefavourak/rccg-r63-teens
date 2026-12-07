@@ -108,7 +108,7 @@ class UserEmailService:
         if not user.email_notifications:
             return
 
-        subject = 'Welcome to RCCG Region 63 Junior Church!'
+        subject = 'Welcome to Faith Tribe!'
         context = {
             **_base_context(user),
             'user': user,
@@ -135,7 +135,7 @@ class UserEmailService:
             f"{_get_frontend_url()}/reset-password?uid={uid}&token={token}"
         )
 
-        subject = 'Your RCCG Region 63 Account Has Been Created'
+        subject = 'Your Faith Tribe Account Has Been Created'
         context = {
             **_base_context(user),
             'user': user,
@@ -153,7 +153,7 @@ class UserEmailService:
         """
         Send a security notice after a successful password change.
         """
-        subject = 'Your RCCG R63 Password Has Been Changed'
+        subject = 'Your Faith Tribe Password Has Been Changed'
         context = {
             **_base_context(user),
             'user': user,
@@ -174,7 +174,7 @@ class UserEmailService:
             f"{_get_frontend_url()}/reset-password?uid={uid}&token={token}"
         )
 
-        subject = 'Reset Your RCCG R63 Password'
+        subject = 'Reset Your Faith Tribe Password'
         context = {
             **_base_context(user),
             'user': user,

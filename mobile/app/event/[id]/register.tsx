@@ -3,10 +3,15 @@ import { ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useEvent, useProfile, useRegisterForEvent } from '../../../src/api/queries';
+import {
+  useEvent,
+  useProfile,
+  useProvinceOptions,
+  useRegisterForEvent,
+} from '../../../src/api/queries';
 import type { EventRegistrationInput } from '../../../src/api/types';
 import { EventPhoto } from '../../../src/components/EventPieces';
-import { GUARDIAN_RELATIONSHIPS, PROVINCES } from '../../../src/data/choices';
+import { GUARDIAN_RELATIONSHIPS } from '../../../src/data/choices';
 import { dayLabel, priceLabel, startOf, whereLabel } from '../../../src/data/events';
 import { useAuth } from '../../../src/state/auth';
 import { Object3D } from '../../../src/ui/art';
@@ -64,6 +69,7 @@ export default function EventRegisterScreen() {
   const register = useRegisterForEvent(id);
 
   const [form, setForm] = useState<Form>(EMPTY);
+  const provinces = useProvinceOptions(form.attendee_province);
   /**
    * Which fields to show. Decided once, when the profile arrives — deciding it
    * from the live values would make a field vanish as soon as it was typed in.
@@ -288,7 +294,7 @@ export default function EventRegisterScreen() {
               <Text className="font-ui-sb text-[14px] leading-5 text-ink-2">Your province</Text>
               <ChipRow
                 wrap
-                options={PROVINCES}
+                options={provinces}
                 value={form.attendee_province}
                 onChange={(v) => set('attendee_province', v)}
               />

@@ -8,7 +8,7 @@ import { useAuthContext } from '../../context/AuthContext';
 import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import type { TeenProfile, User } from '../../types';
-import { PROVINCES } from '../../constants/formFields';
+import { useProvinces } from '../../hooks/useProvinces';
 
 // ─── Section Wrapper ──────────────────────────────────────────────────────────
 const Section = ({ title, description, children }: { title: string; description: string; children: React.ReactNode }) => (
@@ -182,6 +182,7 @@ const Settings = () => {
     const [profileLoading, setProfileLoading] = useState(false);
 
     const [teen, setTeen] = useState<TeenForm | null>(null);
+    const provinces = useProvinces(teen?.province);
     const [teenLoading, setTeenLoading] = useState(true);
     const [teenSaving, setTeenSaving] = useState(false);
     const [teenError, setTeenError] = useState<string | null>(null);
@@ -589,7 +590,7 @@ const Settings = () => {
                                         className="block w-full px-3 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 sm:text-sm transition-all"
                                     >
                                         <option value="">Select your province</option>
-                                        {PROVINCES.map((province) => (
+                                        {provinces.map((province) => (
                                             <option key={province.value} value={province.value}>{province.label}</option>
                                         ))}
                                     </select>

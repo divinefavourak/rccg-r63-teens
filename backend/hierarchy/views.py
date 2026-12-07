@@ -23,6 +23,7 @@ from identity.permissions_registry import Perm
 
 from . import services
 from .models import UNASSIGNED_NAME, HierarchyNode, NodeType, child_type_of
+from .provinces import rename_province
 from .scoping import selectable_node_ids, visible_nodes
 from .serializers import HierarchyNodeSerializer
 
@@ -208,6 +209,7 @@ class NodeDetailView(APIView):
                             status=status.HTTP_403_FORBIDDEN)
 
         changed = []
+        old_name = node.name
         if 'name' in request.data:
             name = (request.data.get('name') or '').strip()
             if not name:
@@ -231,7 +233,11 @@ class NodeDetailView(APIView):
         except ValidationError as exc:
             return Response(exc.message_dict, status=status.HTTP_400_BAD_REQUEST)
 
-        node.save(update_fields=[*changed, 'updated_at'])
+        with transaction.atomic():
+            node.save(update_fields=[*changed, 'updated_at'])
+            if node.node_type == NodeType.PROVINCE and 'name' in changed:
+                # Accounts and registrations store the province by name.
+                rename_province(old_name, node.name)
         return Response(
             HierarchyNodeSerializer(node, context=_context(request, [node])).data
         )

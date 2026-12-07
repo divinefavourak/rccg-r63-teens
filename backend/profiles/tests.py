@@ -144,14 +144,14 @@ class ProfileEditTests(APITestCase):
         self.client.force_authenticate(user=self.user)
         response = self.client.patch(
             '/api/v1/profiles/me/',
-            {'date_of_birth': '2012-05-12', 'province': 'lagos_province_9'},
+            {'date_of_birth': '2012-05-12', 'province': 'Lagos Province 9'},
             format='json',
         )
 
         self.assertEqual(response.status_code, 200)
         self.profile = TeenProfile.objects.get(user=self.user)
         self.assertEqual(str(self.profile.date_of_birth), '2012-05-12')
-        self.assertEqual(self.profile.province, 'lagos_province_9')
+        self.assertEqual(self.profile.province, 'Lagos Province 9')
         self.assertEqual(self.profile.age_group, 'teen')
 
     def test_gender_stays_out_of_the_teen_form(self):

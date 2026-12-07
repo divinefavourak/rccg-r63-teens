@@ -10,11 +10,7 @@
  * "Passwords don't match" and then vanishes leaves the user staring at two
  * fields with no indication which one to fix.
  *
- * NOTE — `PROVINCES` is a hardcoded list of seven Lagos strings. This is the
- * hard-coded region the backend audit flagged: the real hierarchy is a seven-
- * level tree (`hierarchy.HierarchyNode`) and registration should eventually pick
- * a node from it. Left as-is here because changing it means changing what the
- * registration endpoint accepts, which is a backend change, not a styling one.
+ * Provinces come from the church tree (`useProvinces`), every region's.
  */
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -29,16 +25,7 @@ import AuthShell, {
 import Loader from '../components/Loader';
 import Seo from '../components/Seo';
 import { todayISO } from '../utils/dates';
-
-const PROVINCES = [
-  { value: 'lagos_province_9', label: 'Lagos Province 9' },
-  { value: 'lagos_province_28', label: 'Lagos Province 28' },
-  { value: 'lagos_province_69', label: 'Lagos Province 69' },
-  { value: 'lagos_province_84', label: 'Lagos Province 84' },
-  { value: 'lagos_province_86', label: 'Lagos Province 86' },
-  { value: 'lagos_province_104', label: 'Lagos Province 104' },
-  { value: 'regional_hq', label: 'Regional Headquarter' },
-];
+import { useProvinces } from '../hooks/useProvinces';
 
 const STEPS = ['About you', 'Your church', 'Sign-in details'];
 
@@ -80,6 +67,7 @@ const Register = () => {
     phone: '',
   });
   const [loading, setLoading] = useState(false);
+  const provinces = useProvinces(formData.province);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -280,7 +268,7 @@ const Register = () => {
               className={authInput}
             >
               <option value="">I'm not sure yet</option>
-              {PROVINCES.map((p) => (
+              {provinces.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}
                 </option>

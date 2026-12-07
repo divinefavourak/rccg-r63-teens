@@ -65,7 +65,7 @@ const SiteFooter = () => (
         <div className="flex flex-col gap-2 lg:flex-1">
           <h2 className="text-label-sm uppercase tracking-[0.08em] text-content-muted">Who we are</h2>
           <p className="max-w-[480px] text-body-sm text-content-secondary">
-            Faith Tribe is the daily companion of RCCG Region 63 Junior Church. One short reading a
+            Faith Tribe is the daily companion of RCCG Junior Church. One short reading a
             day, the whole Bible, and the events happening in your part of the church.
           </p>
           {/* A visible link as well as the `sameAs` in the structured data:
@@ -82,7 +82,7 @@ const SiteFooter = () => (
       <div className="flex flex-col items-start gap-3 border-t border-line-strong pt-5 lg:flex-row lg:items-center lg:gap-6">
         <LogoLockup />
         <p className="text-body-sm text-content-secondary lg:flex-1">
-          Faith Tribe · RCCG Region 63 Junior Church · © {new Date().getFullYear()}
+          Faith Tribe · RCCG Junior Church · © {new Date().getFullYear()}
         </p>
       </div>
     </div>

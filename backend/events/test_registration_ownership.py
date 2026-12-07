@@ -31,7 +31,7 @@ def payload(email):
         'attendee_email': email,
         'attendee_phone': '08030000000',
         'attendee_age': 15,
-        'attendee_province': 'lagos_province_9',
+        'attendee_province': 'Lagos Province 9',
         'attendee_parish': 'RCCG Rehoboth Parish',
         'guardian_name': 'Mrs Obi',
         'guardian_phone': '08030000001',

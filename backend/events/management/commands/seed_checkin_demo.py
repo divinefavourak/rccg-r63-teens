@@ -135,7 +135,7 @@ class Command(BaseCommand):
                 attendee_name=name,
                 attendee_phone='08030000000',
                 attendee_age=15,
-                attendee_province='lagos_province_69',
+                attendee_province='Lagos Province 69',
                 attendee_parish='Rehoboth Parish',
                 guardian_name='A Guardian',
                 guardian_phone='08050000000',

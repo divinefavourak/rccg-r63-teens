@@ -10,18 +10,9 @@ import {
     XCircle, ChevronRight, LogOut, Calendar, MapPin,
     Clock, ChevronLeft, FileText, BarChart3
 } from 'lucide-react';
+import { provinceName } from '../hooks/useProvinces';
 
 // Matches backend Province choices
-const PROVINCE_LABELS: Record<string, string> = {
-    lagos_province_9:   'Lagos Province 9',
-    lagos_province_28:  'Lagos Province 28',
-    lagos_province_69:  'Lagos Province 69',
-    lagos_province_84:  'Lagos Province 84',
-    lagos_province_86:  'Lagos Province 86',
-    lagos_province_104: 'Lagos Province 104',
-    regional_hq:        'Regional Headquarter',
-};
-
 interface Registration {
     id: string;
     registration_id: string;
@@ -76,7 +67,7 @@ const CoordinatorDashboard = () => {
     const [updating, setUpdating] = useState<string | null>(null);
 
     const province = (user as any)?.province || '';
-    const provinceLabel = PROVINCE_LABELS[province] || province?.replace(/_/g, ' ') || 'My Province';
+    const provinceLabel = provinceName(province) || 'My Province';
 
     const fetchData = useCallback(async () => {
         setLoading(true);

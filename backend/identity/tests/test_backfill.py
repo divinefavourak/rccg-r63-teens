@@ -1,5 +1,5 @@
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from hierarchy.models import NodeType
 from identity import authorization as authz
@@ -7,17 +7,18 @@ from identity.models import Membership, RoleAssignment
 from .base import make_user, seed_rbac
 
 
+@override_settings(DEFAULT_REGION_NAME='Region 63')
 class DeriveHierarchyTests(TestCase):
     def setUp(self):
         seed_rbac()
-        make_user('funmi', role='admin', province='lagos_province_9')
-        make_user('chinedu', role='coordinator', province='lagos_province_9',
+        make_user('funmi', role='admin', province='Lagos Province 9')
+        make_user('chinedu', role='coordinator', province='Lagos Province 9',
                   zone='Zone 1', area='Area A')
-        make_user('teacher_ok', role='teacher', province='lagos_province_9',
+        make_user('teacher_ok', role='teacher', province='Lagos Province 9',
                   zone='Zone 1', area='Area A', parish='Ikorodu')
-        make_user('teacher_noparish', role='teacher', province='lagos_province_9',
+        make_user('teacher_noparish', role='teacher', province='Lagos Province 9',
                   zone='Zone 1', area='Area A')
-        make_user('tolu', role='teen', province='lagos_province_9',
+        make_user('tolu', role='teen', province='Lagos Province 9',
                   zone='Zone 1', area='Area A', parish='Ikorodu')
         make_user('nomap', role='teen')
 

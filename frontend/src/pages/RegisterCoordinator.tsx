@@ -1,16 +1,15 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { userService, type UserData } from "../services/userService";
-import { CHURCH_INFO_FIELDS } from "../constants/formFields"; // Re-use province list
 import Navbar from "../components/Navbar";
 import toast from "react-hot-toast";
+import { useProvinces } from '../hooks/useProvinces';
 
 const RegisterCoordinator = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { register, handleSubmit, reset } = useForm<UserData>();
   
-  // Get province options from your constants
-  const provinceOptions = CHURCH_INFO_FIELDS.find(f => f.name === 'province')?.options || [];
+  const provinceOptions = useProvinces();
 
   const onSubmit = async (data: UserData) => {
     setIsSubmitting(true);

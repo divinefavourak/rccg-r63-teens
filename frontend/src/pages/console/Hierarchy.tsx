@@ -261,6 +261,7 @@ const NodeDetails = ({
   onClose,
   onEdit,
   onAdd,
+  note,
 }: {
   node: TreeNode;
   path: string;
@@ -268,6 +269,8 @@ const NodeDetails = ({
   onClose: () => void;
   onEdit: () => void;
   onAdd: () => void;
+  /** Why something the operator might look for here is not offered. */
+  note?: string | null;
 }) => {
   const { can, scopeNode, setScopeNode } = useConsoleAuth();
   const canManage = can('hierarchy.manage');
@@ -340,6 +343,7 @@ const NodeDetails = ({
           </Btn>
         )}
       </div>
+      {note && <p className={QUIET}>{note}</p>}
 
       <Section title="Beneath it">
         <p className={QUIET}>
@@ -476,6 +480,16 @@ export const Hierarchy = () => {
   // Read from the live list each time, so the panel shows a rename at once.
   const selected = nodes.find((n) => n.id === selectedId) ?? null;
 
+  // Regions hang off the national node, so adding one needs authority there.
+  // A Regional Coordinator sees National greyed out above their region and has
+  // no way to add beside it; they are told who can instead.
+  const national = roots.find((r) => r.node_type === 'national') ?? null;
+  const canAddRegion = canManage && !!national?.selectable;
+  const regionNote =
+    canManage && national && !national.selectable
+      ? `New regions are added under ${national.name}, which your role does not reach. A Super Admin or National Coordinator can add one.`
+      : null;
+
   // Search matches keep their ancestors so results read as a tree, not a list
   // of orphaned names with no context about where they sit.
   const visibleIds = useMemo(() => {
@@ -584,12 +598,19 @@ export const Hierarchy = () => {
       readOnly={readOnly}
       hideScope
       actions={
-        <SearchField
-          value={query}
-          onChange={setQuery}
-          label="Find a part of the church"
-          placeholder="Find a province, zone or parish"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            label="Find a part of the church"
+            placeholder="Find a province, zone or parish"
+          />
+          {canAddRegion && national && (
+            <Btn size="md" onClick={() => setEditing({ mode: 'add', node: national })}>
+              <Plus size={16} /> Add region
+            </Btn>
+          )}
+        </div>
       }
     >
       {saved && (
@@ -646,6 +667,7 @@ export const Hierarchy = () => {
             onClose={() => setSelectedId(null)}
             onEdit={() => setEditing({ mode: 'edit', node: selected })}
             onAdd={() => setEditing({ mode: 'add', node: selected })}
+            note={selected.node_type === 'region' ? regionNote : null}
           />
         ) : (
           roots.length > 0 &&
@@ -658,6 +680,15 @@ export const Hierarchy = () => {
                 Its members, the people who lead there and its events appear here
                 {canManage ? ', with the controls to edit it or add beneath it.' : '.'}
               </p>
+              {canAddRegion && (
+                <p className="mt-3 text-[14px] leading-5 text-console-body">
+                  To add a region, use Add region at the top, or choose {national?.name} and add
+                  beneath it.
+                </p>
+              )}
+              {regionNote && (
+                <p className="mt-3 text-[14px] leading-5 text-console-muted">{regionNote}</p>
+              )}
             </Card>
           )
         )}

@@ -26,7 +26,7 @@ AVATAR = 'https://api.dicebear.com/8.x/open-peeps/png?seed=ada&size=100'
 
 def _user():
     return SimpleNamespace(
-        username='ada_o', email='ada@example.com', province='lagos_province_9',
+        username='ada_o', email='ada@example.com', province='Lagos Province 9',
         get_role_display=lambda: 'Coordinator',
         get_province_display=lambda: 'Lagos Province 9',
         get_display_name=lambda: 'Ada Okafor',

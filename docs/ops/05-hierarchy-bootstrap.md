@@ -18,7 +18,7 @@ python manage.py derive_hierarchy
 ```
 
 Reads every user's `province` / `zone` / `area` / `parish` fields and builds the
-nodes they imply under `Region 63`, creating one primary membership per user at the
+nodes they imply under the default region (below), creating one primary membership per user at the
 deepest node their data reaches. It does this once per user: someone who already
 has a membership, current or ended, is skipped, so running it again (it runs on
 every deploy) does not undo a move or a revoked role made in the Console. Users
@@ -32,7 +32,7 @@ Options:
 
 ```bash
 python manage.py derive_hierarchy --dry-run                 # build, report, roll back
-python manage.py derive_hierarchy --region-name "Region 63" # the region to build under
+python manage.py derive_hierarchy --region-name "Region 63" # the region to build under (required on an empty database)
 ```
 
 ### B. Build it explicitly (fresh install / new region)
@@ -102,6 +102,39 @@ CSV import in the Console is a documented V1 feature
 (`docs/07-feature-specifications.md` §3); this command is the path until it ships.
 
 ---
+
+## Adding a region
+
+A region is a node directly under the national node. Nothing in the code is
+tied to one region: sign-up, event registration and every province picker read
+the tree.
+
+1. **Create it.** In the Console, Hierarchy → **Add region** (top of the page).
+   It is there for a Super Admin, a National Coordinator or a superuser: the
+   permission needed is `hierarchy.manage` on the national node. A Regional
+   Coordinator sees the national node greyed out and is told who can add one.
+2. **Load its provinces, zones, areas and parishes**, by hand in the Console or
+   from the region's list:
+
+   ```bash
+   python manage.py import_hierarchy region12.csv --region-name "Region 12" --create-provinces --dry-run
+   python manage.py import_hierarchy region12.csv --region-name "Region 12" --create-provinces
+   ```
+
+   Province names must be different across all regions: accounts and
+   registrations store a province by its name. A name already used in another
+   region is refused in the Console and skipped by the import.
+3. **Appoint its leaders:**
+   `python manage.py grant_role <username> regional_coordinator "Region 12"`.
+   They appoint everyone below from the Console.
+4. **Set `DEFAULT_REGION_NAME`** on the server. `derive_hierarchy` runs on every
+   deploy and needs to know which region holds the *Unassigned* bucket and any
+   province it has not seen. A province already in the tree is used wherever it
+   is. With several regions and no setting, those people are reported and left
+   for the Console instead of being guessed into a region.
+
+Renaming a province in the Console updates every account, profile,
+registration and ticket that names it.
 
 ## The rule the tree must obey
 

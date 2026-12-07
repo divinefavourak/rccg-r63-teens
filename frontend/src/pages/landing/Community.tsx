@@ -105,12 +105,12 @@ const Community = () => (
         className="flex flex-col gap-4 lg:min-w-0 lg:flex-1 lg:gap-5"
       >
         <m.h2 variants={fadeUp} className={`${H2} text-content-primary`}>
-          Made for teens across Region 63
+          Made for teens across RCCG
         </m.h2>
         <m.p variants={fadeUp} className="text-body-md text-content-secondary lg:text-body-lg">
           <Swap
             mobile="Kind, easy to come back to, and nothing like a social feed."
-            desktop="Built with the teens, teachers and parish leaders of RCCG Region 63. Kind, easy to come back to, and nothing like a social feed."
+            desktop="Built with the teens, teachers and parish leaders of RCCG Junior Church. Kind, easy to come back to, and nothing like a social feed."
           />
         </m.p>
         <m.ul variants={stagger(0.12)} className="flex flex-col gap-4 lg:gap-5">

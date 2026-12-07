@@ -91,7 +91,7 @@ If you receive this email, it means:
 Next, check for the HTML email test!
 
 Best regards,
-RCCG Region 63 Junior Church Team
+RCCG Junior Church Team
                 ''',
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 recipient_list=[recipient],
@@ -124,7 +124,7 @@ HTML Email Test
 This is the plain text version.
 If your email client supports HTML, you should see a beautifully formatted version.
 
-RCCG Region 63 Junior Church
+RCCG Junior Church
             '''
             
             html_content = '''
@@ -196,7 +196,7 @@ RCCG Region 63 Junior Church
     <div class="container">
         <div class="header">
             <h1>✅ HTML Email Test</h1>
-            <p style="margin: 10px 0 0 0; font-size: 18px;">RCCG Region 63 Junior Church</p>
+            <p style="margin: 10px 0 0 0; font-size: 18px;">RCCG Junior Church</p>
         </div>
         <div class="content">
             <div class="success-badge">

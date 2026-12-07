@@ -1,3 +1,4 @@
+from hierarchy.provinces import province_label
 from django.http import HttpResponse, StreamingHttpResponse
 from rest_framework import viewsets, generics, status, filters, permissions
 from rest_framework.response import Response
@@ -95,7 +96,8 @@ class TicketViewSet(viewsets.ModelViewSet):
         
         # Apply filters from query parameters
         status_filter = self.request.query_params.get('status')
-        province_filter = self.request.query_params.get('province')
+        # Older pages still send the slug the field used to hold.
+        province_filter = province_label(self.request.query_params.get('province'))
         category_filter = self.request.query_params.get('category')
         gender_filter = self.request.query_params.get('gender')
         registered_by_filter = self.request.query_params.get('registered_by')

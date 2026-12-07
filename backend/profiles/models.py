@@ -3,7 +3,7 @@ Teen profile models for the RCCG R63 Teens platform.
 """
 from django.db import models
 from django.conf import settings
-from common.models import TimestampMixin, UUIDMixin, Province
+from common.models import TimestampMixin, UUIDMixin
 import uuid
 
 
@@ -46,7 +46,8 @@ class TeenProfile(UUIDMixin, TimestampMixin):
     avatar = models.ImageField(upload_to='avatars/', null=True, blank=True)
     
     # Church Hierarchy
-    province = models.CharField(max_length=50, choices=Province.choices, blank=True)
+    # A province's name as the church tree spells it (`hierarchy.provinces`).
+    province = models.CharField(max_length=255, blank=True)
     zone = models.CharField(max_length=100, blank=True)
     area = models.CharField(max_length=100, blank=True)
     parish = models.CharField(max_length=255, blank=True)

@@ -3,10 +3,10 @@ import { ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useProfile, useUpdateProfile } from '../../src/api/queries';
+import { useProfile, useProvinceOptions, useUpdateProfile } from '../../src/api/queries';
 import type { TeenProfile } from '../../src/api/types';
 import { Icon } from '../../src/components/Icon';
-import { GUARDIAN_RELATIONSHIPS, PROVINCES } from '../../src/data/choices';
+import { GUARDIAN_RELATIONSHIPS } from '../../src/data/choices';
 import { useAuth } from '../../src/state/auth';
 import { useChangePhoto } from '../../src/state/photo';
 import { Button } from '../../src/ui/Button';
@@ -80,6 +80,7 @@ export default function AccountSettingsScreen() {
   const photo = useChangePhoto();
 
   const [form, setForm] = useState<Form | null>(null);
+  const provinces = useProvinceOptions(form?.province as string | undefined);
 
   // Seed once so a slow refetch never overwrites something being typed.
   useEffect(() => {
@@ -257,7 +258,7 @@ export default function AccountSettingsScreen() {
             <Text className="font-ui-sb text-[14px] leading-5 text-ink-2">Province</Text>
             <ChipRow
               wrap
-              options={PROVINCES}
+              options={provinces}
               value={form.province}
               onChange={(v) => set('province', v)}
             />

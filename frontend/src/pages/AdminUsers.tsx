@@ -7,16 +7,7 @@ import api from '../api/axios';
 import type { User } from '../types';
 import toast from 'react-hot-toast';
 import { todayISO } from '../utils/dates';
-
-const PROVINCES = [
-    { value: 'lagos_province_9',   label: 'Lagos Province 9' },
-    { value: 'lagos_province_28',  label: 'Lagos Province 28' },
-    { value: 'lagos_province_69',  label: 'Lagos Province 69' },
-    { value: 'lagos_province_84',  label: 'Lagos Province 84' },
-    { value: 'lagos_province_86',  label: 'Lagos Province 86' },
-    { value: 'lagos_province_104', label: 'Lagos Province 104' },
-    { value: 'regional_hq',        label: 'Regional Headquarter' },
-];
+import { useProvinces } from '../hooks/useProvinces';
 
 const AGE_GROUP_LABELS: Record<string, string> = {
     toddler: 'Toddler',
@@ -61,6 +52,7 @@ const AdminUsers = () => {
     // Edit modal
     const [editingUser, setEditingUser] = useState<User | null>(null);
     const [editForm, setEditForm] = useState(EMPTY_FORM);
+    const provinces = useProvinces(editForm.province);
     const [saving, setSaving] = useState(false);
 
     // Delete confirmation
@@ -427,7 +419,7 @@ const AdminUsers = () => {
                                 <select className={inputCls} value={editForm.province}
                                     onChange={e => setEditForm(f => ({ ...f, province: e.target.value }))}>
                                     <option value="">None</option>
-                                    {PROVINCES.map(p => (
+                                    {provinces.map(p => (
                                         <option key={p.value} value={p.value}>{p.label}</option>
                                     ))}
                                 </select>

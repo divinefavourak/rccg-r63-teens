@@ -7,16 +7,7 @@ import Footer from "../components/Footer";
 import toast from "react-hot-toast";
 import { FaPlus, FaMinus, FaArrowLeft } from "react-icons/fa";
 import { Users, Calendar, MapPin, RefreshCw, ChevronRight } from "lucide-react";
-
-const PROVINCE_LABELS: Record<string, string> = {
-  lagos_province_9:   'Lagos Province 9',
-  lagos_province_28:  'Lagos Province 28',
-  lagos_province_69:  'Lagos Province 69',
-  lagos_province_84:  'Lagos Province 84',
-  lagos_province_86:  'Lagos Province 86',
-  lagos_province_104: 'Lagos Province 104',
-  regional_hq:        'Regional Headquarter',
-};
+import { provinceName } from '../hooks/useProvinces';
 
 type CategoryKey = 'toddlers' | 'children' | 'pre_teens' | 'teens';
 
@@ -46,7 +37,7 @@ const BulkRegister = () => {
   const navigate = useNavigate();
 
   const province     = (user as any)?.province || '';
-  const provinceLabel = PROVINCE_LABELS[province] || province?.replace(/_/g, ' ') || '';
+  const provinceLabel = provinceName(province) || '';
 
   // Events
   const [events, setEvents]               = useState<EventOption[]>([]);

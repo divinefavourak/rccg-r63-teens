@@ -244,7 +244,7 @@ export default function SettingsScreen() {
         )}
 
         <Text className="text-center font-ui-md text-[12px] leading-4 text-ink-3">
-          Faith Tribe · RCCG Region 63 · v{Constants.expoConfig?.version ?? '1.0.0'}
+          Faith Tribe · RCCG Junior Church · v{Constants.expoConfig?.version ?? '1.0.0'}
         </Text>
       </ScrollView>
 

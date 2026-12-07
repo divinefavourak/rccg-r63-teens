@@ -8,7 +8,7 @@ from django.conf import settings
 from django.utils import timezone
 from django.utils.text import slugify
 from common.models import (
-    TimestampMixin, UUIDMixin, PublishableMixin, ViewableMixin, Province
+    TimestampMixin, UUIDMixin, PublishableMixin, ViewableMixin
 )
 import uuid
 
@@ -345,7 +345,8 @@ class EventRegistration(UUIDMixin, TimestampMixin):
     attending_as_leader = models.BooleanField(default=False)
 
     # Church hierarchy
-    attendee_province = models.CharField(max_length=100, choices=Province.choices)
+    # A province's name as the church tree spells it (`hierarchy.provinces`).
+    attendee_province = models.CharField(max_length=255)
     attendee_zone = models.CharField(max_length=100, blank=True)
     attendee_area = models.CharField(max_length=100, blank=True)
     attendee_parish = models.CharField(max_length=255)

@@ -38,8 +38,9 @@ class Command(BaseCommand):
             help='Report what each step would do; write nothing.',
         )
         parser.add_argument(
-            '--region-name', default='Region 63',
-            help='Region node to build the tree under (default: "Region 63").',
+            '--region-name', default=None,
+            help='Region to build the tree under. Default: DEFAULT_REGION_NAME, '
+                 'else the only region. Required on an empty database.',
         )
         parser.add_argument(
             '--national-name', default='RCCG National',

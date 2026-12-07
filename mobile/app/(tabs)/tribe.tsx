@@ -14,7 +14,7 @@ import type { EventListItem } from '../../src/api/types';
 import { EventPhoto, EventRow, ROW_COLOURS } from '../../src/components/EventPieces';
 import { Icon } from '../../src/components/Icon';
 import { useNavClearance } from '../../src/components/useNavClearance';
-import { PROVINCES } from '../../src/data/choices';
+import { provinceName } from '../../src/data/choices';
 import { isClosed, isLive, isPast, priceLabel, startOf, whereLabel } from '../../src/data/events';
 import { dayAgo } from '../../src/data/time';
 import { useAuth } from '../../src/state/auth';
@@ -384,11 +384,8 @@ function MyChurch() {
 
   const parish = profile.data?.parish || user?.parish || '';
   const zone = profile.data?.zone || user?.zone || '';
-  const provinceValue = profile.data?.province || user?.province || '';
-  const province =
-    PROVINCES.find((p) => p.value === provinceValue)?.label ?? user?.province_display ?? '';
-  // Every parish this app serves is in the one region.
-  const above = [zone, province, 'Region 63'].filter(Boolean).join(' · ');
+  const province = provinceName(profile.data?.province || user?.province);
+  const above = [zone, province].filter(Boolean).join(' · ');
 
   return (
     <>

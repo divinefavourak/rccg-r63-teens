@@ -449,7 +449,12 @@ class CoordinatorsOnlyTests(GroupTestCase):
         client = APIClient()
         client.force_authenticate(user)
         return client.post(
-            f'/api/v1/events/events/{self.event.id}/register/', attendee(user.email), format='json')
+            f'/api/v1/events/events/{self.event.id}/register/', self.payload(user.email),
+            format='json')
+
+    def payload(self, email):
+        # A province from this test's own tree: the field takes the tree's names.
+        return {**attendee(email), 'attendee_province': self.tree['prov'].name}
 
     def test_a_teen_cannot_register_themself(self):
         response = self.register(make_user('tobi'))
@@ -462,7 +467,7 @@ class CoordinatorsOnlyTests(GroupTestCase):
         client = APIClient()
         client.force_authenticate(teen)
         response = client.post('/api/v1/events/registrations/', {
-            **attendee(teen.email), 'event': str(self.event.id)}, format='json')
+            **self.payload(teen.email), 'event': str(self.event.id)}, format='json')
         self.assertEqual(response.status_code, 400)
 
     def test_someone_who_runs_the_event_still_can(self):

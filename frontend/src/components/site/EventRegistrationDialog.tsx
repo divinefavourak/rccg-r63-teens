@@ -4,17 +4,7 @@ import { Ticket, X } from 'lucide-react';
 import api from '../../api/axios';
 import type { Event } from '../../types';
 import { FIELD } from './SitePage';
-
-// Province values matching the Django backend Province choices.
-const PROVINCES = [
-    { value: 'lagos_province_9', label: 'Lagos Province 9' },
-    { value: 'lagos_province_28', label: 'Lagos Province 28' },
-    { value: 'lagos_province_69', label: 'Lagos Province 69' },
-    { value: 'lagos_province_84', label: 'Lagos Province 84' },
-    { value: 'lagos_province_86', label: 'Lagos Province 86' },
-    { value: 'lagos_province_104', label: 'Lagos Province 104' },
-    { value: 'regional_hq', label: 'Regional Headquarter' },
-];
+import { useProvinces } from '../../hooks/useProvinces';
 
 interface RegForm {
     attendee_name: string;
@@ -112,6 +102,7 @@ const EventRegistrationDialog = ({ event, prefill, onClose, onRegistered }: Prop
         attendee_parish: prefill.parish || '',
     }));
     const [submitting, setSubmitting] = useState(false);
+    const provinces = useProvinces(form.attendee_province);
     const titleId = useId();
     const panelRef = useRef<HTMLDivElement>(null);
 
@@ -229,7 +220,7 @@ const EventRegistrationDialog = ({ event, prefill, onClose, onRegistered }: Prop
                             <Field label="Province *">
                                 <select name="attendee_province" required value={form.attendee_province} onChange={handleInput} className={FIELD}>
                                     <option value="">Select province…</option>
-                                    {PROVINCES.map((p) => (
+                                    {provinces.map((p) => (
                                         <option key={p.value} value={p.value}>
                                             {p.label}
                                         </option>

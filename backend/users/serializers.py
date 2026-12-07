@@ -1,3 +1,4 @@
+from hierarchy.provinces import validate_province
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from django.contrib.auth.password_validation import validate_password
@@ -75,6 +76,9 @@ class UserCreateSerializer(serializers.ModelSerializer):
             'area': {'required': False},
             'parish': {'required': False},
         }
+
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_province = staticmethod(validate_province)
 
     def validate(self, data):
         # Check if passwords match
@@ -210,6 +214,9 @@ class AdminUserUpdateSerializer(serializers.ModelSerializer):
             'email_notifications', 'sms_notifications',
             'date_of_birth',
         ]
+
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_province = staticmethod(validate_province)
 
     def validate_username(self, value):
         return clean_username(value, self.instance)

@@ -2,7 +2,7 @@ import { SITE } from '../../seo/site.mjs';
 
 export const EVENT_DETAILS = {
   title: "THE PRICELESS",
-  subtitle: "RCCG Region 63 Junior Church | Faith Tribe",
+  subtitle: "RCCG Junior Church | Faith Tribe",
   theme: "THE PRICELESS GIFT",
   scripture: "2 CORINTHIANS 9:15",
   tagline: "Thanks be to God for his indescribable gift!",

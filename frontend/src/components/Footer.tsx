@@ -31,7 +31,7 @@ const Footer = () => {
             </div>
 
             <p className="text-sm leading-relaxed mb-6">
-              RCCG Region 63 Junior Church. Nurturing the next generation in Christ through impactful programs and the priceless gift of salvation.
+              RCCG Junior Church. Nurturing the next generation in Christ through impactful programs and the priceless gift of salvation.
             </p>
           </div>
 
@@ -72,7 +72,7 @@ const Footer = () => {
         </div>
 
         <div className="mt-16 pt-8 border-t border-gray-200 dark:border-gray-800 text-center text-xs flex flex-col md:flex-row justify-between items-center gap-4">
-          <p>© {new Date().getFullYear()} Faith Tribe · RCCG Region 63 Junior Church. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Faith Tribe · RCCG Junior Church. All rights reserved.</p>
 
           <button
             onClick={scrollToTop}

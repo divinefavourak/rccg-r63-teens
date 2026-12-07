@@ -9,13 +9,13 @@ import TicketDetailsModal from "../components/TicketDetailsModal";
 import { ticketService } from "../services/ticketService";
 import { type Ticket } from "../types";
 import toast from "react-hot-toast";
-import { CHURCH_INFO_FIELDS } from "../constants/formFields";
 import {
   FaSearch, FaCheck, FaTimes, FaEye, FaDownload,
   FaUser, FaSignOutAlt, FaUsers,
   FaEnvelope, FaPaperPlane, FaChartPie, FaUserTie,
   FaChevronLeft, FaChevronRight
 } from "react-icons/fa";
+import { provinceName, useProvinces } from '../hooks/useProvinces';
 
 const AdminVerify = () => {
   console.log("AdminVerify updated version");
@@ -47,7 +47,7 @@ const AdminVerify = () => {
   } | null>(null);
 
 
-  const provinceOptions = CHURCH_INFO_FIELDS.find(field => field.name === 'province')?.options || [];
+  const provinceOptions = useProvinces();
 
   // Helper to extract unique coordinator names from all loaded tickets for the filter dropdown
   // Note: ideally this should come from a distinct backend endpoint if the dataset is huge
@@ -287,7 +287,7 @@ const AdminVerify = () => {
                 {Object.entries(provinceStats)
                   .sort((a, b) => b[1].total - a[1].total) // Sort by total (highest first)
                   .map(([province, stats]) => {
-                    const label = provinceOptions.find(p => p.value === province)?.label || province.replace(/_/g, ' ');
+                    const label = provinceName(province);
                     return (
                       <div key={province} className="flex items-center justify-between bg-gray-50 border border-gray-100 rounded-lg px-4 py-3 hover:bg-gray-100 transition-colors">
                         <span className="text-sm font-medium text-gray-700 capitalize truncate" title={label}>{label}</span>
@@ -381,7 +381,7 @@ const AdminVerify = () => {
                               <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-600 px-2 py-1 rounded text-xs font-bold border border-blue-200"><FaUser className="text-xs" /> Individual</span>
                             }
                           </td>
-                          <td className="p-4 text-gray-600 capitalize">{ticket.province.replace(/_/g, ' ')}</td>
+                          <td className="p-4 text-gray-600">{provinceName(ticket.province)}</td>
                           <td className="p-4 capitalize text-gray-600">{ticket.category}</td>
                           <td className="p-4"><span className={`px-2 py-1 rounded text-xs font-bold uppercase border ${getStatusColor(ticket.status)}`}>{ticket.status}</span></td>
                           <td className="p-4 text-right flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">

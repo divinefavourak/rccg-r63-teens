@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Platform } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File } from 'expo-file-system';
@@ -5,6 +6,7 @@ import { File } from 'expo-file-system';
 import { api, ApiError, fetchAllPages } from './client';
 import { STALE } from './config';
 import { readChapter, readList, writeChapter, writeList } from '../data/bibleStore';
+import { provinceName, type Option } from '../data/choices';
 import type {
   AppNotification,
   ComingCard,
@@ -1016,10 +1018,10 @@ export function useChurchNodes(
     queryKey: keys.church(parent, level, search),
     queryFn: ({ signal }) => {
       const params = new URLSearchParams();
-      if (parent) {
-        params.set('parent', parent);
-        params.set('type', level);
-      }
+      if (parent) params.set('parent', parent);
+      // With no parent the server lists regions; any other level is that
+      // level across the whole tree (every province, in every region).
+      if (parent || level !== 'region') params.set('type', level);
       if (search) params.set('q', search);
       const query = params.toString();
       return api
@@ -1033,6 +1035,24 @@ export function useChurchNodes(
     staleTime: STALE.catalogue,
     retry: retryTransient,
   });
+}
+
+/**
+ * Every province in the church tree, as choices. Stored by name, so value and
+ * label are the same. ``current`` is kept as a choice even when the tree does
+ * not list it (an old value, or the list still loading), so a form never
+ * silently drops what someone saved.
+ */
+export function useProvinceOptions(current?: string | null): Option[] {
+  const provinces = useChurchNodes(null, 'province');
+  return useMemo(() => {
+    const options: Option[] = (provinces.data ?? []).map((n) => ({ value: n.name, label: n.name }));
+    const saved = provinceName(current);
+    if (saved && !options.some((o) => o.value.toLowerCase() === saved.toLowerCase())) {
+      options.unshift({ value: saved, label: saved });
+    }
+    return options;
+  }, [provinces.data, current]);
 }
 
 // ─── Library: articles and media ───────────────────────────────────────────

@@ -137,7 +137,7 @@ const Hero = () => {
                 </m.span>
               ))}
             </m.span>
-            <p className="whitespace-nowrap text-label-md text-pop-on">Built with teens across Region 63</p>
+            <p className="whitespace-nowrap text-label-md text-pop-on">Built with RCCG teens</p>
           </m.div>
         </div>
 

@@ -24,49 +24,49 @@ class Command(BaseCommand):
         # Define provincial coordinators
         provinces = [
             {
-                'province': User.Province.LAGOS_PROVINCE_9,
+                'province': 'Lagos Province 9',
                 'username': 'lagos_province_9',
                 'email': 'province9@r63teens.com',
                 'first_name': 'Province',
                 'last_name': '9 Coordinator',
             },
             {
-                'province': User.Province.LAGOS_PROVINCE_28,
+                'province': 'Lagos Province 28',
                 'username': 'lagos_province_28',
                 'email': 'province28@r63teens.com',
                 'first_name': 'Province',
                 'last_name': '28 Coordinator',
             },
             {
-                'province': User.Province.LAGOS_PROVINCE_69,
+                'province': 'Lagos Province 69',
                 'username': 'lagos_province_69',
                 'email': 'province69@r63teens.com',
                 'first_name': 'Province',
                 'last_name': '69 Coordinator',
             },
             {
-                'province': User.Province.LAGOS_PROVINCE_84,
+                'province': 'Lagos Province 84',
                 'username': 'lagos_province_84',
                 'email': 'province84@r63teens.com',
                 'first_name': 'Province',
                 'last_name': '84 Coordinator',
             },
             {
-                'province': User.Province.LAGOS_PROVINCE_86,
+                'province': 'Lagos Province 86',
                 'username': 'lagos_province_86',
                 'email': 'province86@r63teens.com',
                 'first_name': 'Province',
                 'last_name': '86 Coordinator',
             },
             {
-                'province': User.Province.LAGOS_PROVINCE_104,
+                'province': 'Lagos Province 104',
                 'username': 'lagos_province_104',
                 'email': 'province104@r63teens.com',
                 'first_name': 'Province',
                 'last_name': '104 Coordinator',
             },
             {
-                'province': User.Province.REGIONAL_HQ,
+                'province': 'Regional Headquarter',
                 'username': 'regional_hq',
                 'email': 'regional.hq@r63teens.com',
                 'first_name': 'Regional',
@@ -104,7 +104,7 @@ class Command(BaseCommand):
             )
 
             credentials.append({
-                'province': province_data['province'].label,
+                'province': province_data['province'],
                 'username': username,
                 'password': password,
                 'email': province_data['email'],

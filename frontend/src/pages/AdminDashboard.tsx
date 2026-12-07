@@ -154,7 +154,7 @@ const AdminDashboard = () => {
             {/* Header */}
             <div>
                 <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Dashboard Overview</h2>
-                <p className="text-gray-500 dark:text-gray-400">Welcome back! Here's what's happening with RCCG R63 Teens.</p>
+                <p className="text-gray-500 dark:text-gray-400">Welcome back! Here's what's happening with Faith Tribe.</p>
             </div>
 
             {/* Stats Grid */}

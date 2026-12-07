@@ -116,3 +116,6 @@ class HierarchyNode(MP_Node):
         parent = self.get_parent()
         if parent is not None:
             validate_parent_child(parent.node_type, self.node_type)
+        if NodeType(self.node_type) == NodeType.PROVINCE:
+            from hierarchy.provinces import check_unique_province_name
+            check_unique_province_name(self.name, exclude_pk=self.pk)

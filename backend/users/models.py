@@ -48,16 +48,6 @@ class User(AbstractBaseUser, PermissionsMixin):
         FEMALE = 'female', 'Female'
         NOT_SPECIFIED = 'not_specified', 'Prefer not to say'
     
-    class Province(models.TextChoices):
-        # Updated to match frontend/src/constants/formFields.tsx
-        LAGOS_PROVINCE_9 = 'lagos_province_9', 'Lagos Province 9'
-        LAGOS_PROVINCE_28 = 'lagos_province_28', 'Lagos Province 28'
-        LAGOS_PROVINCE_69 = 'lagos_province_69', 'Lagos Province 69'
-        LAGOS_PROVINCE_84 = 'lagos_province_84', 'Lagos Province 84'
-        LAGOS_PROVINCE_86 = 'lagos_province_86', 'Lagos Province 86'
-        LAGOS_PROVINCE_104 = 'lagos_province_104', 'Lagos Province 104'
-        REGIONAL_HQ = 'regional_hq', 'Regional Headquarter'
-    
     # Core identification
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     username = models.CharField(
@@ -89,7 +79,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     
     # Role and permissions
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.TEEN)
-    province = models.CharField(max_length=50, choices=Province.choices, null=True, blank=True)
+    # A province's name as the church tree spells it (`hierarchy.provinces`).
+    province = models.CharField(max_length=255, null=True, blank=True)
     
     # Church hierarchy (for coordinators)
     zone = models.CharField(max_length=100, blank=True)
@@ -196,6 +187,10 @@ class User(AbstractBaseUser, PermissionsMixin):
             return self.full_name
         return self.username
     
+    def get_province_display(self):
+        from hierarchy.provinces import province_label
+        return province_label(self.province)
+
     def can_access_province(self, province_name):
         """Check if user can access data from a specific province"""
         if self.is_admin:

@@ -68,7 +68,8 @@ class Ticket(models.Model):
     email = models.EmailField(blank=True, null=True) 
     
     # Church hierarchy
-    province = models.CharField(max_length=255, choices=User.Province.choices)
+    # A province's name as the church tree spells it (`hierarchy.provinces`).
+    province = models.CharField(max_length=255)
     zone = models.CharField(max_length=255)
     area = models.CharField(max_length=255)
     parish = models.CharField(max_length=255)

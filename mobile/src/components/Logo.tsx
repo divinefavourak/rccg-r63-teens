@@ -42,7 +42,7 @@ export const JuniorChurchLogo = memo(function JuniorChurchLogo({ size = 40 }: Lo
 });
 
 export const FaithTribeLogo = memo(function FaithTribeLogo({ size = 40 }: LogoProps) {
-  return <Mark source={FAITH_TRIBE} size={size} label="Faith Tribe, RCCG Region 63" />;
+  return <Mark source={FAITH_TRIBE} size={size} label="Faith Tribe, RCCG Junior Church" />;
 });
 
 /**

@@ -1,6 +1,7 @@
 """
 Serializers for the profiles app.
 """
+from hierarchy.provinces import validate_province
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from users.usernames import clean_username, model_validators
@@ -91,6 +92,9 @@ class TeenProfileSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at',
         ]
 
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_province = staticmethod(validate_province)
+
 
 class TeenProfileCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating a teen profile."""
@@ -111,6 +115,9 @@ class TeenProfileCreateSerializer(serializers.ModelSerializer):
             'guardian_relationship',
         ]
     
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_province = staticmethod(validate_province)
+
     def create(self, validated_data):
         user = self.context['request'].user
         return TeenProfile.objects.create(user=user, **validated_data)
@@ -174,6 +181,9 @@ class TeenProfileUpdateSerializer(serializers.ModelSerializer):
             'favorite_devotional_topics',
             'notification_preferences',
         ]
+
+    # Any province in the church tree, not a fixed list (`hierarchy.provinces`).
+    validate_province = staticmethod(validate_province)
 
     def validate_username(self, value):
         return clean_username(value, self.instance.user if self.instance else None)

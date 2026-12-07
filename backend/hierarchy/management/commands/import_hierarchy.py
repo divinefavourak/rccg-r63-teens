@@ -6,7 +6,7 @@ which gets as far as provinces and no further when nobody has entered a zone or
 a parish. This fills in the rest from a list the region supplies.
 
     python manage.py import_hierarchy parishes.csv --dry-run
-    python manage.py import_hierarchy parishes.csv
+    python manage.py import_hierarchy parishes.csv --region-name "Region 12"
 
 The CSV needs a header row with these columns (extra columns are ignored):
 
@@ -30,6 +30,7 @@ from django.db import transaction
 
 from hierarchy import services
 from hierarchy.models import UNASSIGNED_NAME, HierarchyNode, NodeType
+from hierarchy.provinces import province_nodes
 
 LEVELS = (
     ('zone', NodeType.ZONE),
@@ -47,7 +48,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('csv_path')
-        parser.add_argument('--region-name', default='Region 63')
+        parser.add_argument(
+            '--region-name', default=None,
+            help='Region the provinces are in. Default: DEFAULT_REGION_NAME, '
+                 'else the only region.')
         parser.add_argument(
             '--create-provinces', action='store_true',
             help='Create a province named in the file when the region has none '
@@ -57,12 +61,17 @@ class Command(BaseCommand):
                             help='Build, report, then roll everything back.')
 
     def handle(self, *args, **options):
-        region = HierarchyNode.objects.filter(
-            node_type=NodeType.REGION, name__iexact=options['region_name'],
-        ).first()
+        region_name = services.default_region_name(options['region_name'])
+        if not region_name:
+            names = ', '.join(HierarchyNode.objects.filter(node_type=NodeType.REGION)
+                              .order_by('name').values_list('name', flat=True))
+            raise CommandError(
+                f'Which region? Pass --region-name (regions: {names or "none"}).')
+        region = services.find_region(region_name)
         if region is None:
             raise CommandError(
-                f'No region named "{options["region_name"]}". Run derive_hierarchy first.')
+                f'No region named "{region_name}". Add it in the Console under '
+                f'the national node first.')
 
         provinces = {
             child.name.strip().casefold(): child
@@ -93,6 +102,14 @@ class Command(BaseCommand):
 
                 province_name = row.get('province', '')
                 parent = provinces.get(province_name.casefold())
+                elsewhere = (parent is None and province_name
+                             and province_nodes().filter(name__iexact=province_name).first())
+                if elsewhere:
+                    # Province names are what accounts and registrations store,
+                    # so one name in two regions would be ambiguous.
+                    skipped.append((line, f'"{province_name}" is in '
+                                          f'{elsewhere.get_parent().name}, not {region.name}'))
+                    continue
                 if parent is None and province_name and options['create_provinces']:
                     parent, _ = services.get_or_create_child(
                         region, NodeType.PROVINCE, province_name)

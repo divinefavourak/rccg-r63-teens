@@ -292,7 +292,7 @@ async function writeStaticPages(shell, content) {
       extra.push(
         itemListLd({
           url: '/events',
-          name: 'Camps, retreats and events for RCCG Region 63 teenagers',
+          name: 'Camps, retreats and events for RCCG teenagers',
           items: content.events.slice(0, 20).map((item) => ({
             url: `/events/${item.id}`,
             name: item.title,
@@ -592,7 +592,7 @@ async function writeFeed(content) {
     '  <channel>\n' +
     `    <title>${escapeXml(`${SITE.name} — Teenage Open Heavens`)}</title>\n` +
     `    <link>${escapeXml(absoluteUrl('/devotionals'))}</link>\n` +
-    `    <description>${escapeXml('The daily Teenage Open Heavens devotional for teenagers, from RCCG Region 63 Junior Church.')}</description>\n` +
+    `    <description>${escapeXml('The daily Teenage Open Heavens devotional for teenagers, from RCCG Junior Church.')}</description>\n` +
     `    <language>${SITE.language}</language>\n` +
     `    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>\n` +
     `    <atom:link href="${escapeXml(absoluteUrl(SITE.feedPath))}" rel="self" type="application/rss+xml" />\n` +
