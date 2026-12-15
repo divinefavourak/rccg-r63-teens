@@ -57,6 +57,7 @@ class EventListSerializer(serializers.ModelSerializer):
             'event_type',
             'scope_node_detail',
             'short_description',
+            'theme',
             'start_datetime',
             'end_datetime',
             'venue',
@@ -110,6 +111,7 @@ class EventDetailSerializer(serializers.ModelSerializer):
             'event_type',
             'description',
             'short_description',
+            'theme',
 
             # Dates
             'start_datetime',
@@ -210,6 +212,7 @@ class EventCreateUpdateSerializer(serializers.ModelSerializer):
             'event_type',
             'description',
             'short_description',
+            'theme',
             'start_datetime',
             'end_datetime',
             'timezone_name',
@@ -366,6 +369,7 @@ class EventRegistrationListSerializer(serializers.ModelSerializer):
             'batch_reference',
             'claimed_at',
             'checked_in_at',
+            'amount_due',
             'created_at',
         ]
 
@@ -707,6 +711,21 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
             from . import applications
             from .scoping import user_node
             node = user_node(owner)
+            scope = event.scope_node
+            if node is not None and scope is not None and not (
+                    node.pk == scope.pk or node.path.startswith(scope.path)):
+                # From another region: they come as a guest, whatever they
+                # ticked, and the people running this event confirm them.
+                node = None
+                if not validated_data.get('is_guest'):
+                    validated_data['is_guest'] = True
+                    validated_data['guest_church'] = (
+                        validated_data.get('guest_church')
+                        or validated_data.get('attendee_parish') or '')[:200]
+                    validated_data['attendee_province'] = EventRegistration.GUEST_PROVINCE
+            elif validated_data.get('is_guest'):
+                # A guest belongs to the event, not to a province.
+                node = None
             if node is None and not validated_data.get('is_guest'):
                 node = applications.province_node(validated_data.get('attendee_province'))
             validated_data['node'] = node
@@ -766,8 +785,11 @@ class ComingCardOptionsSerializer(serializers.Serializer):
 
     phrase = serializers.ChoiceField(
         choices=list(coming_card.PHRASES), required=False, default=coming_card.DEFAULT_PHRASE)
+    # Left out, each design uses its own: fire for the poster, green for classic.
     theme = serializers.ChoiceField(
-        choices=list(coming_card.THEMES), required=False, default=coming_card.DEFAULT_THEME)
+        choices=list(coming_card.THEMES), required=False, default=None, allow_null=True)
+    design = serializers.ChoiceField(
+        choices=list(coming_card.DESIGNS), required=False, default=coming_card.DEFAULT_DESIGN)
     shape = serializers.ChoiceField(
         choices=list(coming_card.LAYOUTS), required=False, default=coming_card.DEFAULT_SHAPE)
     photo_source = serializers.ChoiceField(

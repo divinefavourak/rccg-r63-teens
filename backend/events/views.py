@@ -263,6 +263,7 @@ class EventViewSet(viewsets.ModelViewSet):
         # primary channel. Both, not either.
         EventEmailService.send_registration_confirmation(registration)
         event_notifications.notify_registration_received(registration)
+        event_notifications.notify_application_waiting(registration)
 
         return Response(
             EventRegistrationDetailSerializer(registration).data,
@@ -417,6 +418,7 @@ _CHECK_IN_REFUSALS = {
     checkin.CANCELLED: 'This registration was cancelled.',
     checkin.WAITLISTED: 'This registration is on the waitlist.',
     checkin.NOT_PAID: 'This ticket has not been paid for.',
+    checkin.NOT_APPROVED: 'This application has not been confirmed yet.',
 }
 
 
@@ -447,6 +449,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         registration = serializer.save()
         EventEmailService.send_registration_confirmation(registration)
         event_notifications.notify_registration_received(registration)
+        event_notifications.notify_application_waiting(registration)
 
     def get_queryset(self):
         user = self.request.user
@@ -481,7 +484,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         The "I'm coming" card for one of the caller's own registrations: a
         picture to post to a status or a story (`coming_card.py`).
 
-        Takes `phrase` (coming | there), `theme` (green | amber | violet | pink
+        Takes `design` (poster, like a programme flier | classic), `phrase`
+        (attending | coming | there), `theme` (green | amber | violet | pink
         | sky), `shape` (story, full screen 9:16 | post, 4:5), and `photo_source`: `profile` for the teen's own photo,
         `upload` with a `photo` file for another, or `none` for their initial.
         The uploaded photo is not kept. Answers with the card as a data URL,
@@ -491,7 +495,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         # here, but a card in someone else's name is not theirs to make.
         registration = (
             own_registrations(request.user)
-            .select_related('event', 'user')
+            .select_related('event', 'event__scope_node', 'user')
             .filter(pk=pk)
             .first()
             if _is_uuid(pk) else None
@@ -511,6 +515,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         theme = options.validated_data['theme']
         shape = options.validated_data['shape']
         source = options.validated_data['photo_source']
+        design = options.validated_data['design']
 
         photo = None
         if source == 'upload':
@@ -528,7 +533,8 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         event = registration.event
         link = share.link(event, request)
         jpeg = coming_card.render(
-            registration, phrase=phrase, theme=theme, shape=shape, photo=photo, link=link)
+            registration, phrase=phrase, theme=theme, shape=shape, photo=photo, link=link,
+            design=design)
         return Response({
             'image': coming_card.data_url(jpeg),
             'filename': coming_card.filename(event, shape),

@@ -26,6 +26,8 @@ urlpatterns = [
          name='desk-registrations'),
     path('desk/registrations/export/', desk_views.DeskExportView.as_view(),
          name='desk-export'),
+    path('desk/registrations/<uuid:pk>/checkin/', desk_views.DeskCheckInView.as_view(),
+         name='desk-checkin'),
     path('desk/registrations/<uuid:pk>/approve/', desk_views.ApproveApplicationView.as_view(),
          name='desk-approve'),
     path('desk/registrations/<uuid:pk>/decline/', desk_views.DeclineApplicationView.as_view(),

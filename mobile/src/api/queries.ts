@@ -421,6 +421,7 @@ export function useComingCard() {
         return api.post<ComingCard>(path, choices);
       }
       const body = new FormData();
+      body.append('design', choices.design);
       body.append('phrase', choices.phrase);
       body.append('theme', choices.theme);
       body.append('shape', choices.shape);
@@ -986,11 +987,28 @@ export function useDeskPeople(event: string | undefined, show: DeskFilter, searc
 export function useDecideApplication() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, decision, reason }: { id: string; decision: 'approve' | 'decline'; reason?: string }) =>
-      api.post<DeskRegistration>(
-        '/events/desk/registrations/' + id + '/' + decision + '/',
-        decision === 'decline' ? { reason: reason ?? '' } : {},
-      ),
+    /**
+     * `approve` confirms the application; `cash` also records money paid at
+     * the venue; `checkin` lets them in. Confirming never checks anyone in.
+     */
+    mutationFn: ({
+      id,
+      decision,
+      reason,
+      amount,
+    }: {
+      id: string;
+      decision: 'approve' | 'decline' | 'cash' | 'checkin';
+      reason?: string;
+      amount?: string;
+    }) => {
+      const path = '/events/desk/registrations/' + id + '/';
+      if (decision === 'decline') return api.post<DeskRegistration>(path + 'decline/', { reason: reason ?? '' });
+      if (decision === 'checkin') return api.post<DeskRegistration>(path + 'checkin/', {});
+      if (decision === 'cash')
+        return api.post<DeskRegistration>(path + 'approve/', { paid_cash: true, ...(amount ? { amount } : {}) });
+      return api.post<DeskRegistration>(path + 'approve/', {});
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['console', 'desk'] });
     },

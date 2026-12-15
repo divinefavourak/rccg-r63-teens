@@ -67,6 +67,8 @@ interface DeskEvent {
 interface DeskEventDetail extends DeskEvent {
   by_province: { province: string; name: string; count: number; awaiting: number }[];
   can_approve: boolean;
+  can_check_in: boolean;
+  whole_event: boolean;
 }
 
 interface Person {
@@ -85,10 +87,17 @@ interface Person {
   payment_status: string;
   batch_reference: string | null;
   created_at: string;
+  amount_due: string | null;
   can_decide: boolean;
+  can_take_cash: boolean;
+  can_check_in: boolean;
 }
 
-type Show = 'awaiting' | 'coming' | 'confirmed' | 'guests' | 'declined' | '';
+type Show = 'awaiting' | 'coming' | 'confirmed' | 'owing' | 'checked_in' | 'guests' | 'declined' | '';
+type Action = 'approve' | 'decline' | 'cash' | 'checkin';
+
+const naira = (value: string | null) =>
+  value ? `₦${Number(value).toLocaleString('en-NG', { maximumFractionDigits: 0 })}` : '';
 
 const PAGE_SIZE = 20;
 
@@ -101,7 +110,7 @@ function standing(p: Person): { label: string; tone: 'caution' | 'success' | 'ne
   if (p.status === 'checked_in' || p.status === 'attended') return { label: 'Checked in', tone: 'success' };
   if (p.status === 'waitlisted') return { label: 'Waiting list', tone: 'caution' };
   if (p.approval_status === 'awaiting') return { label: 'To confirm', tone: 'caution' };
-  if (p.status === 'confirmed') return { label: 'Confirmed', tone: 'success' };
+  if (p.status === 'confirmed') return { label: 'Confirmed · not in yet', tone: 'success' };
   if (p.payment_status === 'pending') return { label: 'Not paid yet', tone: 'caution' };
   return { label: 'Registered', tone: 'neutral' };
 }
@@ -149,6 +158,8 @@ export const Registrations = () => {
   const [failure, setFailure] = useState<string | null>(null);
   const [declining, setDeclining] = useState<Person | null>(null);
   const [reason, setReason] = useState('');
+  const [paying, setPaying] = useState<Person | null>(null);
+  const [amount, setAmount] = useState('');
   const [exporting, setExporting] = useState(false);
 
   const refresh = () => {
@@ -156,12 +167,20 @@ export const Registrations = () => {
     queryClient.invalidateQueries({ queryKey: ['desk'] });
   };
 
-  const decide = async (person: Person, decision: 'approve' | 'decline', why = '') => {
+  // Three separate steps: confirm the application, take cash paid at the
+  // venue, check them in. Confirming never checks anyone in.
+  const decide = async (person: Person, action: Action, why = '') => {
     setBusy(person.id);
     setFailure(null);
+    const base = `/events/desk/registrations/${person.id}/`;
     try {
-      await api.post(`/events/desk/registrations/${person.id}/${decision}/`, decision === 'decline' ? { reason: why } : {});
+      if (action === 'decline') await api.post(`${base}decline/`, { reason: why });
+      else if (action === 'checkin') await api.post(`${base}checkin/`, {});
+      else if (action === 'cash')
+        await api.post(`${base}approve/`, { paid_cash: true, ...(why ? { amount: why } : {}) });
+      else await api.post(`${base}approve/`, {});
       setDeclining(null);
+      setPaying(null);
       setReason('');
       refresh();
     } catch (error) {
@@ -191,6 +210,7 @@ export const Registrations = () => {
 
   const t = detail.data?.totals;
   const canApprove = Boolean(detail.data?.can_approve);
+  const canCheckIn = Boolean(detail.data?.can_check_in);
 
   return (
     <ScreenShell
@@ -294,6 +314,8 @@ export const Registrations = () => {
                 { id: 'awaiting', label: 'To confirm', count: t?.awaiting },
                 { id: 'coming', label: 'Coming', count: t?.holding_a_place },
                 { id: 'confirmed', label: 'Confirmed', count: t?.confirmed },
+                { id: 'owing', label: 'Not paid' },
+                { id: 'checked_in', label: 'Checked in', count: t?.checked_in },
                 { id: 'guests', label: 'Guests', count: t?.guests },
                 { id: 'declined', label: 'Declined', count: t?.declined },
                 { id: '', label: 'Everyone', count: t?.total },
@@ -333,7 +355,7 @@ export const Registrations = () => {
                         <Th>Phone</Th>
                         <Th>Ticket</Th>
                         <Th>Status</Th>
-                        <Th className="text-right">{canApprove ? 'Decision' : ''}</Th>
+                        <Th className="text-right">{canApprove || canCheckIn ? 'Actions' : ''}</Th>
                       </tr>
                     </thead>
                     <tbody>
@@ -366,6 +388,24 @@ export const Registrations = () => {
                               <Badge tone={s.tone}>{s.label}</Badge>
                             </Td>
                             <Td className="text-right">
+                              <span className="inline-flex flex-wrap justify-end gap-2">
+                              {p.can_take_cash && (
+                                <Btn
+                                  variant="secondary"
+                                  disabled={busy === p.id}
+                                  onClick={() => {
+                                    setAmount(p.amount_due ? String(Number(p.amount_due)) : '');
+                                    setPaying(p);
+                                  }}
+                                >
+                                  Paid cash {naira(p.amount_due)}
+                                </Btn>
+                              )}
+                              {canCheckIn && p.can_check_in && (
+                                <Btn variant="secondary" disabled={busy === p.id} onClick={() => decide(p, 'checkin')}>
+                                  Check in
+                                </Btn>
+                              )}
                               {p.can_decide && (
                                 <span className="inline-flex gap-2">
                                   <Btn
@@ -373,7 +413,7 @@ export const Registrations = () => {
                                     disabled={busy === p.id}
                                     onClick={() => decide(p, 'approve')}
                                   >
-                                    <Check size={14} /> Confirm
+                                    <Check size={14} /> Confirm application
                                   </Btn>
                                   <Btn
                                     variant="secondary"
@@ -387,6 +427,7 @@ export const Registrations = () => {
                                   </Btn>
                                 </span>
                               )}
+                              </span>
                             </Td>
                           </tr>
                         );
@@ -406,6 +447,40 @@ export const Registrations = () => {
             )}
           </Card>
         </>
+      )}
+
+      {paying && (
+        <Modal title={`${paying.attendee_name} paid in cash`} onClose={() => setPaying(null)}>
+          <p className="mb-3 text-[14px] leading-5 text-console-body">
+            {paying.approval_status === 'awaiting'
+              ? 'This confirms their application and records the payment. '
+              : 'This records the payment and confirms their place. '}
+            It does not check them in: do that when they come through.
+          </p>
+          <label className="mb-1 block text-[13px] font-semibold text-console-text" htmlFor="cash-amount">
+            Amount received (₦)
+          </label>
+          <input
+            id="cash-amount"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="mb-4 w-full rounded-console-md border border-console-border bg-console-surface px-3 py-2 text-[14px] text-console-text"
+          />
+          <div className="flex justify-end gap-2">
+            <Btn variant="ghost" size="md" onClick={() => setPaying(null)}>
+              Cancel
+            </Btn>
+            <Btn
+              variant="primary"
+              size="md"
+              disabled={busy === paying.id}
+              onClick={() => decide(paying, 'cash', amount.replace(/[^\d.]/g, ''))}
+            >
+              Record payment and confirm
+            </Btn>
+          </div>
+        </Modal>
       )}
 
       {declining && (

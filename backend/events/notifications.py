@@ -178,6 +178,81 @@ def notify_application_declined(registration, reason=''):
     )
 
 
+def application_deciders(registration):
+    """
+    Who to tell that an application is waiting: whoever holds
+    `registrations.approve` closest to the person.
+
+    For someone from a province, their province coordinators (or, if the
+    province has none, whoever is next up). For a guest, whose application
+    belongs to the event, those who hold it where the event is held: the
+    registration department and the regional coordinator. Not everyone up the
+    tree, so a regional office is not woken by every application in every
+    province.
+    """
+    from django.db.models import Q as _Q
+    from django.utils import timezone as _tz
+    from identity.models import RoleAssignment
+    from identity.permissions_registry import Perm
+
+    node = registration.node or registration.event.scope_node
+    if node is None:
+        return []
+    chain = [node, *reversed(list(node.get_ancestors()))]
+    today = _tz.localdate()
+    for level in chain:
+        holders = (
+            RoleAssignment.objects.filter(
+                node=level, is_active=True, start_date__lte=today,
+                role__role_permissions__permission__code=Perm.REGISTRATIONS_APPROVE,
+                user__is_active=True,
+            )
+            .filter(_Q(end_date__isnull=True) | _Q(end_date__gte=today))
+            .exclude(user_id=registration.user_id)
+            .select_related('user')
+        )
+        users = {a.user_id: a.user for a in holders}
+        if users:
+            return list(users.values())
+    return []
+
+
+def notify_application_waiting(registration):
+    """
+    Tell the people who confirm it that an application has come in, with a
+    link straight to the event on the registration desk.
+    """
+    if not registration.awaiting_approval:
+        return []
+    event = registration.event
+    if registration.is_guest:
+        where = f'a guest from {registration.guest_church}' if registration.guest_church \
+            else 'a guest'
+    else:
+        where = registration.get_attendee_province_display() or 'your province'
+    body = (f'{registration.attendee_name} ({where}) has applied to come to {event.title}. '
+            f'Open the registration desk to confirm them.')
+    sent = []
+    try:
+        deciders = application_deciders(registration)
+    except Exception:
+        # A notification failure must never break a registration.
+        logger.exception('Could not find who confirms %s', registration.registration_id)
+        return sent
+    for user in deciders:
+        sent.append(send(
+            user,
+            NotificationType.EVENT,
+            'New application',
+            body,
+            deep_link=f'/console/desk/{event.id}',
+            data={**_base_data(registration), 'kind': 'application_waiting'},
+            dedupe_key=f'event:application_waiting:{registration.id}',
+            defer_push=True,
+        ))
+    return sent
+
+
 def notify_payment_received(registration, place_gone=False):
     """
     Squad confirmed the payment. Quiet-hours exempt: whoever just paid is

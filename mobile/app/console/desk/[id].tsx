@@ -9,7 +9,7 @@ import {
 } from '../../../src/api/queries';
 import type { DeskFilter, DeskRegistration, DeskTotals } from '../../../src/api/types';
 import { StatusChip } from '../../../src/components/PaymentPieces';
-import { dayLabel } from '../../../src/data/events';
+import { dayLabel, formatNaira } from '../../../src/data/events';
 import { useDebounced } from '../../../src/data/debounce';
 import { useTeacherTools } from '../../../src/state/teacher';
 import { Avatar } from '../../../src/ui/cards';
@@ -22,6 +22,8 @@ const FILTERS = [
   { value: 'awaiting', label: 'To confirm' },
   { value: 'coming', label: 'Coming' },
   { value: 'confirmed', label: 'Confirmed' },
+  { value: 'owing', label: 'Not paid' },
+  { value: 'checked_in', label: 'Checked in' },
   { value: 'guests', label: 'Guests' },
   { value: 'declined', label: 'Declined' },
   { value: '', label: 'Everyone' },
@@ -37,14 +39,16 @@ function standing(person: DeskRegistration): { label: string; tone: Tone } {
     return { label: 'Checked in', tone: 'good' };
   if (person.status === 'waitlisted') return { label: 'Waiting list', tone: 'calm' };
   if (person.approval_status === 'awaiting') return { label: 'Waiting to be confirmed', tone: 'calm' };
-  if (person.status === 'confirmed') return { label: 'Confirmed', tone: 'good' };
+  if (person.status === 'confirmed') return { label: 'Confirmed · not checked in', tone: 'good' };
   if (person.payment_status === 'pending') return { label: 'Confirmed, not paid yet', tone: 'calm' };
   return { label: 'Registered', tone: 'plain' };
 }
 
 /**
  * One event at the registration desk: the numbers, where people come from,
- * and the people, with Confirm and Decline on each application.
+ * and the people. Three separate steps on each: confirm (or decline) the
+ * application, take cash paid at the venue, and check them in. Confirming
+ * never checks anyone in.
  */
 export default function DeskEventScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -61,6 +65,8 @@ export default function DeskEventScreen() {
 
   const [declining, setDeclining] = useState<DeskRegistration | null>(null);
   const [reason, setReason] = useState('');
+  const [paying, setPaying] = useState<DeskRegistration | null>(null);
+  const [amount, setAmount] = useState('');
   const [failed, setFailed] = useState<string | null>(null);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/console/desk'));
@@ -70,17 +76,29 @@ export default function DeskEventScreen() {
     people.refetch();
   }, [event, people]);
 
-  const approve = useCallback(
-    async (person: DeskRegistration) => {
+  const act = useCallback(
+    async (person: DeskRegistration, decision: 'approve' | 'checkin') => {
       setFailed(null);
       try {
-        await decide.mutateAsync({ id: person.id, decision: 'approve' });
+        await decide.mutateAsync({ id: person.id, decision });
       } catch (error) {
         setFailed(error instanceof Error ? error.message : 'That did not go through. Try again.');
       }
     },
     [decide],
   );
+
+  const confirmCash = useCallback(async () => {
+    if (!paying) return;
+    setFailed(null);
+    try {
+      await decide.mutateAsync({ id: paying.id, decision: 'cash', amount: amount.replace(/[^\d.]/g, '') });
+      setPaying(null);
+    } catch (error) {
+      setFailed(error instanceof Error ? error.message : 'That did not go through. Try again.');
+      setPaying(null);
+    }
+  }, [paying, amount, decide]);
 
   const confirmDecline = useCallback(async () => {
     if (!declining) return;
@@ -142,6 +160,12 @@ export default function DeskEventScreen() {
         <Text className="font-ui text-[14px] leading-5 text-ink-2">
           {[dayLabel(new Date(data.start_datetime)), data.venue].filter(Boolean).join(' · ')}
           {data.max_attendees ? ` · room for ${data.max_attendees}` : ''}
+        </Text>
+
+        <Text className="font-ui text-[13px] leading-4 text-ink-3">
+          {data.whole_event
+            ? 'You see everyone for this event: every province, and every guest.'
+            : 'You see the people from your own part of the church.'}
         </Text>
 
         <Totals totals={data.totals} capacity={data.max_attendees} />
@@ -211,8 +235,15 @@ export default function DeskEventScreen() {
               key={person.id}
               person={person}
               canDecide={canDecide && person.can_decide}
+              canTakeCash={canDecide && person.can_take_cash}
+              canCheckIn={tools.checkIn && data.can_check_in && person.can_check_in}
               busy={decide.isPending && decide.variables?.id === person.id}
-              onApprove={() => approve(person)}
+              onApprove={() => act(person, 'approve')}
+              onCheckIn={() => act(person, 'checkin')}
+              onCash={() => {
+                setAmount(person.amount_due ? String(Number(person.amount_due)) : '');
+                setPaying(person);
+              }}
               onDecline={() => {
                 setReason('');
                 setDeclining(person);
@@ -221,6 +252,33 @@ export default function DeskEventScreen() {
           ))
         )}
       </ScrollView>
+
+      <Sheet visible={!!paying} onClose={() => setPaying(null)}>
+        <View className="w-full gap-3 pb-2 pt-2">
+          <Text accessibilityRole="header" className="font-ui-b text-[20px] leading-7 text-ink-1">
+            {paying?.attendee_name} paid in cash
+          </Text>
+          <Text className="font-ui text-[14px] leading-5 text-ink-2">
+            {paying?.approval_status === 'awaiting'
+              ? 'This confirms their application and records the payment. '
+              : 'This records the payment and confirms their place. '}
+            It does not check them in: do that when they come through.
+          </Text>
+          <TextField
+            label="Amount received (₦)"
+            value={amount}
+            onChange={setAmount}
+            keyboardType="numeric"
+          />
+          <Button
+            label="Record payment and confirm"
+            onPress={confirmCash}
+            loading={decide.isPending}
+            className="w-full"
+          />
+          <Button label="Cancel" variant="tertiary" onPress={() => setPaying(null)} className="w-full" />
+        </View>
+      </Sheet>
 
       <Sheet visible={!!declining} onClose={() => setDeclining(null)}>
         <View className="w-full gap-3 pb-2 pt-2">
@@ -297,16 +355,25 @@ function Totals({ totals, capacity }: { totals: DeskTotals; capacity: number | n
 function PersonCard({
   person,
   canDecide,
+  canTakeCash,
+  canCheckIn,
   busy,
   onApprove,
   onDecline,
+  onCash,
+  onCheckIn,
 }: {
   person: DeskRegistration;
   canDecide: boolean;
+  canTakeCash: boolean;
+  canCheckIn: boolean;
   busy: boolean;
   onApprove: () => void;
   onDecline: () => void;
+  onCash: () => void;
+  onCheckIn: () => void;
 }) {
+  const owes = formatNaira(person.amount_due);
   const where = person.is_guest
     ? `Guest · ${person.guest_church || person.attendee_parish}`
     : [person.attendee_parish, person.node_name].filter(Boolean).join(' · ');
@@ -347,9 +414,21 @@ function PersonCard({
       </View>
       {canDecide && (
         <View className="flex-row gap-2">
-          <Button label="Confirm" onPress={onApprove} loading={busy} className="flex-1" />
+          <Button label="Confirm application" onPress={onApprove} loading={busy} className="flex-1" />
           <Button label="Decline" variant="secondary" onPress={onDecline} disabled={busy} className="flex-1" />
         </View>
+      )}
+      {canTakeCash && (
+        <Button
+          label={owes ? `Paid ${owes} in cash` : 'Paid in cash'}
+          variant="secondary"
+          onPress={onCash}
+          disabled={busy}
+          className="w-full"
+        />
+      )}
+      {canCheckIn && (
+        <Button label="Check in" variant="secondary" onPress={onCheckIn} loading={busy} className="w-full" />
       )}
     </View>
   );

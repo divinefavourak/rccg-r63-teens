@@ -726,6 +726,9 @@ export interface DeskEvent {
 export interface DeskEventDetail extends DeskEvent {
   by_province: { province: string; name: string; count: number; awaiting: number }[];
   can_approve: boolean;
+  can_check_in: boolean;
+  /** The registration department and the regional coordinator see everyone. */
+  whole_event: boolean;
 }
 
 /** A row of `desk/registrations/` (`EventRegistrationListSerializer`). */
@@ -751,12 +754,19 @@ export interface DeskRegistration {
   payment_status: string;
   batch_reference: string | null;
   created_at: string;
+  amount_due?: string | null;
+  checked_in_at?: string | null;
   /** Whether the caller may confirm or decline it now. */
   can_decide: boolean;
+  /** Still owes for a paid event: the desk can record money paid at the venue. */
+  can_take_cash: boolean;
+  /** Confirmed and paid, not yet in: the desk can let them in. A separate step. */
+  can_check_in: boolean;
 }
 
 /** Which people the desk list shows. */
-export type DeskFilter = 'awaiting' | 'coming' | 'confirmed' | 'guests' | 'applied' | 'declined' | '';
+export type DeskFilter =
+  | 'awaiting' | 'coming' | 'confirmed' | 'owing' | 'checked_in' | 'guests' | 'applied' | 'declined' | '';
 
 export const PERM = {
   contentView: 'content.view',
@@ -1004,6 +1014,7 @@ export type CheckInOutcome =
   | 'not_found'
   | 'wrong_event'
   | 'not_paid'
+  | 'not_approved'
   | 'cancelled'
   | 'waitlisted';
 
@@ -1138,7 +1149,9 @@ export interface ReceiptInput {
 }
 
 /** What a coming card says at the top (`events/coming_card.py` PHRASES). */
-export type ComingCardPhrase = 'coming' | 'there';
+export type ComingCardPhrase = 'attending' | 'coming' | 'there';
+/** A poster like a programme flier, or the plain colour-block card. */
+export type ComingCardDesign = 'poster' | 'classic';
 /** The card's background, one of the app's colour-block colours. */
 export type ComingCardTheme = 'green' | 'amber' | 'violet' | 'pink' | 'sky';
 /** Full screen for a status or story (9:16), or 4:5 for a feed post. */
@@ -1160,6 +1173,7 @@ export interface ComingCard {
 
 export interface ComingCardInput {
   registration: string;
+  design: ComingCardDesign;
   phrase: ComingCardPhrase;
   theme: ComingCardTheme;
   shape: ComingCardShape;

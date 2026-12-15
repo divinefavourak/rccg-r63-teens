@@ -292,6 +292,7 @@ export interface MediaSeries {
   slug?: string;
   description?: string;
   short_description?: string;
+  theme?: string;
   cover_image?: string | null;
   banner_image?: string | null;
   host_name?: string;
@@ -529,6 +530,7 @@ export interface Event {
   slug?: string;
   event_type?: string;
   short_description?: string;
+  theme?: string;
   description?: string;
 
   // Location

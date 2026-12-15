@@ -50,6 +50,9 @@ class Event(UUIDMixin, TimestampMixin, PublishableMixin, ViewableMixin):
     event_type = models.CharField(max_length=20, choices=EventType.choices)
     description = models.TextField()
     short_description = models.CharField(max_length=500, blank=True)
+    # The programme's theme ("Transfiguration"), printed in gold at the top of
+    # the "I'm coming" poster (`coming_poster.py`). The title is used without one.
+    theme = models.CharField(max_length=120, blank=True)
 
     # Dates & Times
     start_datetime = models.DateTimeField()
@@ -669,7 +672,7 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         return self.approval_status == self.Approval.AWAITING
 
     def _settles_application(self):
-        """Confirming or checking in an application also confirms the application."""
+        """Confirming a place also confirms its application. Checking in does not."""
         if self.awaiting_approval:
             return {'approval_status': self.Approval.APPROVED}
         return {}
@@ -698,8 +701,9 @@ class EventRegistration(UUIDMixin, TimestampMixin):
             'checked_in_at': timezone.now(),
             'check_in_method': method,
             'check_in_notes': notes,
-            # Seen at the door: an application nobody had got to is confirmed.
-            **self._settles_application(),
+            # Not `_settles_application`: confirming an application and letting
+            # someone in are two steps, taken by whoever is responsible for
+            # each. `checkin.scan` turns an unconfirmed application away.
         }
         if user:
             changes['checked_in_by'] = user

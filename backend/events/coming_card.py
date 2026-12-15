@@ -11,7 +11,9 @@ the request; the card goes back in the answer. A teen who wants it again makes
 it again, which takes a moment.
 
 It comes in two shapes (`LAYOUTS`): full screen for a status or a story, the
-default, and 4:5 for a post in the Instagram feed.
+default, and 4:5 for a post in the Instagram feed. And in two designs
+(`DESIGNS`): the poster, the default, which looks like a programme flier
+(`coming_poster.py`), and the classic colour-block card drawn here.
 """
 import base64
 import io
@@ -95,16 +97,21 @@ _MARGIN = 72
 
 # The words at the top of the card. The key is what clients send.
 PHRASES = {
+    'attending': 'I’ll be attending!',
     'coming': 'I’m coming!',
     'there': 'I’ll be there!',
 }
 # How each one opens the caption: "coming to" a camp, but "at" it once there.
 _CAPTIONS = {
+    'attending': 'I’ll be attending',
     'coming': 'I’m coming to',
     'there': 'I’ll be at',
 }
 PHOTO_SOURCES = ('profile', 'upload', 'none')
-DEFAULT_PHRASE = 'coming'
+DEFAULT_PHRASE = 'attending'
+
+DESIGNS = ('poster', 'classic')
+DEFAULT_DESIGN = 'poster'
 
 # The app's colour-block cards (`mobile/global.css`, `--pop-*`). Text on every
 # one of them is `pop-on`, so each needs only its background.
@@ -116,6 +123,8 @@ THEMES = {
     'sky': (142, 197, 255),
 }
 DEFAULT_THEME = 'green'
+# The poster glows like fire unless the teen picks another colour.
+DEFAULT_POSTER_THEME = 'amber'
 
 _INK = (28, 25, 22)          # pop-on
 _WHITE = (255, 255, 255)
@@ -345,10 +354,12 @@ def _rounded(image, size, radius):
 
 # ── Drawing ──────────────────────────────────────────────────────────────────
 
-def render(registration, *, phrase=DEFAULT_PHRASE, theme=DEFAULT_THEME, shape=DEFAULT_SHAPE,
-           photo=None, link=''):
+def render(registration, *, phrase=DEFAULT_PHRASE, theme=None, shape=DEFAULT_SHAPE,
+           photo=None, link='', design=DEFAULT_DESIGN):
     """
     The card for `registration`, as JPEG bytes.
+
+    `design` is `poster` (`coming_poster.py`) or `classic`, drawn here.
 
     `shape` is a key of `LAYOUTS`. `photo` is an opened picture
     (`open_upload`, `profile_photo`) or None for the teen's initial on a plain
@@ -356,6 +367,15 @@ def render(registration, *, phrase=DEFAULT_PHRASE, theme=DEFAULT_THEME, shape=DE
     can find it from a screenshot.
     """
     event = registration.event
+    if design == 'poster':
+        from . import coming_poster
+        image = coming_poster.render(
+            registration, phrase=phrase, theme=theme or DEFAULT_POSTER_THEME,
+            shape=shape if shape in LAYOUTS else DEFAULT_SHAPE, photo=photo, link=link,
+            flier=_flier(event))
+        return coming_poster.jpeg(image, _JPEG_QUALITY)
+
+    theme = theme or DEFAULT_THEME
     layout = LAYOUTS.get(shape, LAYOUTS[DEFAULT_SHAPE])
     background = THEMES.get(theme, THEMES[DEFAULT_THEME])
     headline = PHRASES.get(phrase, PHRASES[DEFAULT_PHRASE])

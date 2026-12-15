@@ -38,6 +38,8 @@ ALREADY_CHECKED_IN = 'already_checked_in'
 NOT_FOUND = 'not_found'
 WRONG_EVENT = 'wrong_event'
 NOT_PAID = 'not_paid'
+# An application nobody has confirmed yet: confirm it first, then check in.
+NOT_APPROVED = 'not_approved'
 CANCELLED = 'cancelled'
 WAITLISTED = 'waitlisted'
 
@@ -110,6 +112,8 @@ def attendee(registration):
         'photo': _photo(registration),
         'status': registration.status,
         'payment_status': registration.payment_status,
+        'approval_status': registration.approval_status,
+        'is_guest': registration.is_guest,
         # Shown on the check-in success screen, so the volunteer can point.
         'bed': _bed_code(registration),
     }
@@ -172,6 +176,11 @@ def scan(event, code, user, method='qr_scan', notes=''):
 
         if registration.status == Status.WAITLISTED:
             return _result(WAITLISTED, registration)
+
+        if registration.awaiting_approval:
+            return _result(NOT_APPROVED, registration,
+                           is_guest=registration.is_guest,
+                           amount_due=None if event.is_free else registration.amount_due)
 
         if not event.is_free and not registration.is_paid:
             return _result(NOT_PAID, registration, amount_due=registration.amount_due)

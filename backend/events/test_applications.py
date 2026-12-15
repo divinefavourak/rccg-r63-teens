@@ -204,12 +204,35 @@ class DecidingTests(ApplicationTestCase):
         registration.refresh_from_db()
         self.assertEqual(registration.approval_status, Approval.APPROVED)
 
-    def test_checking_in_at_the_door_settles_the_application(self):
+    def test_the_door_turns_away_an_application_nobody_confirmed(self):
         registration = self.apply()
         result = checkin.scan(self.event, registration.registration_id, self.desk)
-        self.assertEqual(result['outcome'], checkin.CHECKED_IN)
+        self.assertEqual(result['outcome'], checkin.NOT_APPROVED)
         registration.refresh_from_db()
+        self.assertEqual(registration.approval_status, Approval.AWAITING)
+        self.assertIsNone(registration.checked_in_at)
+
+    def test_confirming_an_application_does_not_check_them_in(self):
+        registration = self.apply()
+        applications.approve(self.desk, registration)
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, Status.CONFIRMED)
+        self.assertIsNone(registration.checked_in_at)
+
+        # Checking in is its own step, from the door or from the desk.
+        self.client.force_authenticate(user=self.desk)
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/checkin/')
+        self.assertEqual(response.status_code, 200, response.data)
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, Status.CHECKED_IN)
         self.assertEqual(registration.approval_status, Approval.APPROVED)
+
+    def test_the_desk_cannot_check_in_an_unconfirmed_application(self):
+        registration = self.apply_as_guest()
+        self.client.force_authenticate(user=self.desk)
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/checkin/')
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data['outcome'], checkin.NOT_APPROVED)
 
 
 @override_settings(UNPAID_REGISTRATION_HOLD_HOURS=24, SQUAD_SECRET_KEY='sandbox_sk_test')
@@ -250,6 +273,172 @@ class PaidApplicationTests(ApplicationTestCase):
             approved_at=timezone.now() - timedelta(hours=30))
         with mock.patch('payments.registrations._announce_released'):
             self.assertEqual(registration_payments.expire_unpaid(), 1)
+
+
+class CashAtTheVenueTests(ApplicationTestCase):
+    def setUp(self):
+        super().setUp()
+        self.event.is_free = False
+        self.event.price = Decimal('15000')
+        self.event.save()
+
+    def take_cash(self, registration, **extra):
+        self.client.force_authenticate(user=self.desk)
+        return self.client.post(
+            f'{DESK}/registrations/{registration.id}/approve/',
+            {'paid_cash': True, **extra}, format='json')
+
+    def test_a_guest_who_pays_cash_is_confirmed_and_paid_but_not_checked_in(self):
+        registration = self.apply_as_guest()
+        response = self.take_cash(registration)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['can_check_in'])
+        self.assertFalse(response.data['can_take_cash'])
+        registration.refresh_from_db()
+        self.assertEqual(registration.approval_status, Approval.APPROVED)
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PAID)
+        self.assertEqual(registration.status, Status.CONFIRMED)
+        self.assertEqual(registration.amount_paid, Decimal('15000'))
+        self.assertTrue(registration.payment_reference.startswith('CASH-'))
+        self.assertIn('in cash at the venue', registration.internal_notes)
+        self.assertIsNone(registration.checked_in_at)
+
+        result = checkin.scan(self.event, registration.registration_id, self.desk)
+        self.assertEqual(result['outcome'], checkin.CHECKED_IN)
+
+    def test_cash_for_someone_confirmed_earlier_who_never_paid(self):
+        registration = self.apply()
+        applications.approve(self.coordinator, registration)
+        response = self.take_cash(registration, amount='10000')
+        self.assertEqual(response.status_code, 200, response.data)
+        registration.refresh_from_db()
+        self.assertEqual(registration.status, Status.CONFIRMED)
+        self.assertEqual(registration.amount_paid, Decimal('10000'))
+
+    def test_without_cash_a_paid_application_still_owes(self):
+        registration = self.apply_as_guest()
+        self.client.force_authenticate(user=self.desk)
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/approve/')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['can_take_cash'])
+        self.assertFalse(response.data['can_check_in'])
+        result = checkin.scan(self.event, registration.registration_id, self.desk)
+        self.assertEqual(result['outcome'], checkin.NOT_PAID)
+
+    def test_nothing_to_pay_twice(self):
+        registration = self.apply_as_guest()
+        self.take_cash(registration)
+        response = self.take_cash(registration)
+        self.assertEqual(response.status_code, 400)
+
+    def test_a_province_coordinator_cannot_take_cash_for_a_guest(self):
+        registration = self.apply_as_guest()
+        self.client.force_authenticate(user=self.coordinator)
+        response = self.client.post(
+            f'{DESK}/registrations/{registration.id}/approve/', {'paid_cash': True},
+            format='json')
+        self.assertEqual(response.status_code, 404)
+
+
+class WholeEventTests(ApplicationTestCase):
+    """The registration department and the regional coordinator see everyone."""
+
+    def setUp(self):
+        super().setUp()
+        self.mine = self.apply()
+        self.visitor = self.apply_as_guest()
+        # A teen from another region who did not tick "guest".
+        outsider = make_user('outsider')
+        far = services.add_child(self.tree['r2'], NodeType.PROVINCE, 'Prov 30')
+        authz.set_membership(outsider, far, is_primary=True)
+        response = self.register(outsider, payload('outsider@example.com'))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.outsider = EventRegistration.objects.get(pk=response.data['id'])
+        self.regional = make_user('regional')
+        grant(self.regional, 'regional_coordinator', self.tree['r1'])
+
+    def ids(self, user):
+        self.client.force_authenticate(user=user)
+        response = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+        rows = response.data['results'] if isinstance(response.data, dict) else response.data
+        return {row['id']: row for row in rows}
+
+    def test_the_registration_department_sees_every_registration(self):
+        rows = self.ids(self.desk)
+        self.assertEqual(set(rows), {str(self.mine.id), str(self.visitor.id),
+                                     str(self.outsider.id)})
+        self.assertTrue(all(row['can_decide'] for row in rows.values()))
+
+    def test_the_regional_coordinator_sees_every_registration(self):
+        rows = self.ids(self.regional)
+        self.assertEqual(len(rows), 3)
+        self.client.force_authenticate(user=self.regional)
+        response = self.client.get(f'{DESK}/events/{self.event.id}/')
+        self.assertTrue(response.data['whole_event'])
+        # The teen from Region 30 comes as a guest, ticked or not.
+        self.assertEqual(response.data['totals']['guests'], 2)
+        self.outsider.refresh_from_db()
+        self.assertTrue(self.outsider.is_guest)
+        self.assertIsNone(self.outsider.node)
+
+    def test_the_province_coordinator_sees_only_their_province(self):
+        self.assertEqual(set(self.ids(self.coordinator)), {str(self.mine.id)})
+        self.client.force_authenticate(user=self.coordinator)
+        response = self.client.get(f'{DESK}/events/{self.event.id}/')
+        self.assertFalse(response.data['whole_event'])
+
+    def test_an_event_owned_by_nobody(self):
+        event = make_event(title='Open Day', applications_enabled=True)
+        response = self.register(self.guest, guest_payload('visitor@example.com'), event)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.client.force_authenticate(user=self.desk)
+        rows = self.client.get(f'{DESK}/registrations/', {'event': event.id}).data
+        rows = rows['results'] if isinstance(rows, dict) else rows
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]['can_decide'])
+        # A province coordinator does not look after a whole-church event.
+        self.client.force_authenticate(user=self.coordinator)
+        rows = self.client.get(f'{DESK}/registrations/', {'event': event.id}).data
+        rows = rows['results'] if isinstance(rows, dict) else rows
+        self.assertEqual(rows, [])
+
+
+class PushTests(ApplicationTestCase):
+    def notes(self, user, **filters):
+        from notifications.models import Notification
+        return Notification.objects.filter(user=user, **filters)
+
+    def test_the_province_coordinator_is_told_of_a_new_application(self):
+        registration = self.apply()
+        note = self.notes(self.coordinator, title='New application').get()
+        self.assertIn('Ada Obi', note.body)
+        self.assertEqual(note.deep_link, f'/console/desk/{self.event.id}')
+        # Not the whole region for one teen in one province.
+        self.assertFalse(self.notes(self.desk, title='New application').exists())
+        self.assertFalse(self.notes(self.other_coordinator).exists())
+        self.assertEqual(registration.approval_status, Approval.AWAITING)
+
+    def test_the_registration_department_is_told_of_a_guest(self):
+        self.apply_as_guest()
+        note = self.notes(self.desk, title='New application').get()
+        self.assertIn('a guest from RCCG Region 12', note.body)
+        self.assertFalse(self.notes(self.coordinator, title='New application').exists())
+
+    def test_the_teen_is_told_when_confirmed_or_declined(self):
+        registration = self.apply()
+        with self.captureOnCommitCallbacks(execute=True):
+            applications.approve(self.coordinator, registration)
+        self.assertTrue(self.notes(self.teen, title='You are in!').exists())
+
+        visitor = self.apply_as_guest()
+        with self.captureOnCommitCallbacks(execute=True):
+            applications.decline(self.desk, visitor, 'The camp is for Region 63 only')
+        self.assertTrue(self.notes(self.guest, title='About your application').exists())
+
+    def test_no_one_is_told_when_nothing_waits(self):
+        event = make_event(title='Hangout')
+        self.register(self.teen, payload('ada@example.com'), event)
+        self.assertFalse(self.notes(self.coordinator, title='New application').exists())
 
 
 class DeskTests(ApplicationTestCase):

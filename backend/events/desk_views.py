@@ -10,8 +10,9 @@ these views only ask them.
     GET  desk/events/<id>/                  one event: totals, and by province
     GET  desk/registrations/?event=<id>     the people, filtered and paged
     GET  desk/registrations/export/?event=  the same people, as a spreadsheet
-    POST desk/registrations/<id>/approve/
+    POST desk/registrations/<id>/approve/   `paid_cash` to record money taken
     POST desk/registrations/<id>/decline/   with an optional `reason`
+    POST desk/registrations/<id>/checkin/   let them in: a separate step
 """
 import csv
 import uuid
@@ -27,7 +28,7 @@ from rest_framework.views import APIView
 from identity.authorization import HasPermission, has_any_permission
 from identity.permissions_registry import Perm
 
-from . import applications
+from . import applications, checkin
 from .models import Event, EventRegistration
 from .serializers import EventRegistrationListSerializer
 
@@ -94,6 +95,10 @@ class DeskEventView(APIView):
             **_event_payload(event, applications.totals(mine)),
             'by_province': applications.by_province(mine),
             'can_approve': has_any_permission(request.user, Perm.REGISTRATIONS_APPROVE),
+            'can_check_in': has_any_permission(request.user, Perm.EVENTS_CHECKIN),
+            # The registration department and the regional coordinator see
+            # everyone; a province coordinator, their own people.
+            'whole_event': applications.sees_whole_event(request.user, event),
         })
 
 
@@ -128,6 +133,12 @@ def filtered(request):
         queryset = queryset.filter(approval_status=Approval.DECLINED)
     elif show == 'cancelled':
         queryset = queryset.filter(status=EventRegistration.Status.CANCELLED)
+    elif show == 'owing':
+        queryset = queryset.filter(
+            status__in=EventRegistration.HOLDS_A_PLACE, event__is_free=False,
+        ).exclude(payment_status=EventRegistration.PaymentStatus.PAID)
+    elif show == 'checked_in':
+        queryset = queryset.filter(status__in=EventRegistration.ARRIVED)
 
     province = params.get('province')
     if province:
@@ -173,12 +184,29 @@ class DeskRegistrationsView(generics.ListAPIView):
                 ).filter(pk__in=[row['id'] for row in rows])
             }
             for row in rows:
-                registration = by_id.get(str(row['id']))
-                row['can_decide'] = bool(
-                    registration is not None
-                    and registration.awaiting_approval
-                    and applications.can_decide(request.user, registration))
+                _actions(request.user, by_id.get(str(row['id'])), row)
         return response
+
+
+def _actions(user, registration, row):
+    """What the desk may do with this person: `can_decide`, `can_take_cash`, `can_check_in`."""
+    if registration is None:
+        row.update(can_decide=False, can_take_cash=False, can_check_in=False)
+        return row
+    decides = applications.can_decide(user, registration)
+    live = registration.status in (EventRegistration.Status.PENDING,
+                                   EventRegistration.Status.CONFIRMED)
+    owes = (not registration.event.is_free
+            and registration.payment_status != EventRegistration.PaymentStatus.PAID)
+    row['can_decide'] = bool(decides and registration.awaiting_approval)
+    row['can_take_cash'] = bool(
+        decides and live and owes and registration.status != EventRegistration.Status.WAITLISTED)
+    row['can_check_in'] = bool(
+        registration.status == EventRegistration.Status.CONFIRMED
+        and not registration.awaiting_approval
+        and registration.is_paid
+        and has_any_permission(user, Perm.EVENTS_CHECKIN))
+    return row
 
 
 class _Decision(APIView):
@@ -204,23 +232,80 @@ class _Decision(APIView):
             registration = self.decide(request, registration)
         except applications.ApplicationError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        registration = EventRegistration.objects.select_related(
-            'event', 'node', 'batch', 'bed', 'bed__hostel').get(pk=registration.pk)
-        data = EventRegistrationListSerializer(registration).data
-        data['can_decide'] = False
-        return Response(data)
+        return Response(_row(request.user, registration))
+
+
+def _row(user, registration):
+    registration = EventRegistration.objects.select_related(
+        'event', 'event__scope_node', 'node', 'batch', 'bed', 'bed__hostel',
+    ).get(pk=registration.pk)
+    return _actions(user, registration, dict(EventRegistrationListSerializer(registration).data))
+
+
+def _flag(value):
+    return value is True or str(value).lower() in ('true', '1', 'yes')
 
 
 class ApproveApplicationView(_Decision):
+    """Confirm an application; with `paid_cash`, also record the money handed over."""
+
     def decide(self, request, registration):
+        amount = request.data.get('amount')
+        if amount in ('', None):
+            amount = None
+        else:
+            try:
+                from decimal import Decimal, InvalidOperation
+                amount = Decimal(str(amount))
+                if amount <= 0:
+                    raise InvalidOperation
+            except (InvalidOperation, ValueError):
+                raise applications.ApplicationError('Enter the amount they paid.')
         return applications.approve(
-            request.user, registration, note=str(request.data.get('note') or '')[:500])
+            request.user, registration,
+            note=str(request.data.get('note') or '')[:500],
+            paid_cash=_flag(request.data.get('paid_cash')),
+            amount=amount,
+        )
 
 
 class DeclineApplicationView(_Decision):
     def decide(self, request, registration):
         return applications.decline(
             request.user, registration, reason=str(request.data.get('reason') or '')[:500])
+
+
+class DeskCheckInView(APIView):
+    """
+    Let someone in from the desk list: the same rules as the scanner. An
+    application nobody has confirmed is refused; confirm it first.
+    """
+
+    permission_classes = [permissions.IsAuthenticated, HasPermission(Perm.EVENTS_CHECKIN)]
+
+    def post(self, request, pk):
+        registration = (
+            applications.desk_queryset(request.user)
+            .select_related('event').filter(pk=pk).first()
+        )
+        if registration is None:
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        result = checkin.scan(registration.event, registration.registration_id, request.user,
+                              method='manual', notes='From the registration desk')
+        if result['outcome'] not in (checkin.CHECKED_IN, checkin.ALREADY_CHECKED_IN):
+            return Response(
+                {'detail': _DESK_REFUSALS.get(result['outcome'], 'They cannot be checked in.'),
+                 'outcome': result['outcome']},
+                status=status.HTTP_409_CONFLICT)
+        return Response(_row(request.user, registration))
+
+
+_DESK_REFUSALS = {
+    checkin.CANCELLED: 'This registration was cancelled.',
+    checkin.WAITLISTED: 'This person is on the waitlist.',
+    checkin.NOT_PAID: 'They have not paid yet. Take their payment first.',
+    checkin.NOT_APPROVED: 'Confirm their application first.',
+}
 
 
 # What the spreadsheet holds, in order: (heading, how to get it).

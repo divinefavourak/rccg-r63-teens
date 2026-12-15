@@ -39,6 +39,7 @@ const FIELD_NAMES: Record<string, string> = {
   event_type: 'Type',
   description: 'Description',
   short_description: 'Short description',
+  theme: 'Theme',
   start_datetime: 'Starts',
   end_datetime: 'Ends',
   venue: 'Venue',
@@ -67,6 +68,7 @@ export interface EventDraft {
   event_type?: string;
   description?: string;
   short_description?: string;
+  theme?: string;
   start_datetime?: string;
   end_datetime?: string;
   venue?: string;
@@ -160,6 +162,7 @@ export const EventEditor = ({
     event_type: event?.event_type ?? 'service',
     description: event?.description ?? '',
     short_description: event?.short_description ?? '',
+    theme: event?.theme ?? '',
     start_datetime: toLocalInput(event?.start_datetime),
     end_datetime: toLocalInput(event?.end_datetime),
     venue: event?.venue ?? '',
@@ -644,6 +647,18 @@ export const EventEditor = ({
                 accept="image/*"
                 onChange={(e) => setCoverImage(e.target.files?.[0] ?? null)}
                 className="mt-1 block w-full text-[12px] text-console-body file:mr-3 file:rounded-console-sm file:border-0 file:bg-console-action-light file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-console-action"
+              />
+            </Field>
+
+            <Field
+              label="Theme"
+              hint="For example “Transfiguration”. Printed in gold on the “I will be attending” posters teens share. Leave it empty to show the title."
+            >
+              <input
+                value={form.theme}
+                onChange={(e) => set('theme', e.target.value)}
+                className={inputCls}
+                maxLength={120}
               />
             </Field>
 

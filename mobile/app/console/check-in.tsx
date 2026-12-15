@@ -623,6 +623,13 @@ function lookFor(result: Result): Look {
         } hasn’t come in. Send them to the registration desk.`,
       };
     }
+    case 'not_approved':
+      return {
+        colour: 'amber',
+        object: 'lock',
+        title: 'Application not confirmed',
+        body: 'They applied, but nobody has confirmed them yet. Send them to the registration desk to be confirmed first.',
+      };
     case 'cancelled': {
       const on = result.cancelled_at ? ` on ${dayLabel(new Date(result.cancelled_at))}` : '';
       return {

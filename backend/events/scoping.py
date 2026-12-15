@@ -53,7 +53,8 @@ def visible_to(queryset, user):
 
     An event is visible when its `scope_node` is at or above the user's position —
     i.e. the user's node lies inside the event's subtree — or when the event is
-    unscoped (`scope_node` NULL, meaning "everywhere").
+    unscoped (`scope_node` NULL, meaning "everywhere"), or when it takes
+    applications, which guests from anywhere may send.
 
     **A user with no position sees everything published.** That is deliberate: a
     guest browsing events, or a teen whose parish has not been assigned yet, must
@@ -77,6 +78,9 @@ def visible_to(queryset, user):
 
     return queryset.filter(
         Q(scope_node__isnull=True) | Q(scope_node__path__in=ancestor_paths)
+        # An event that takes applications welcomes guests from anywhere: a
+        # teen in another region must be able to find it and apply.
+        | Q(applications_enabled=True)
     )
 
 
