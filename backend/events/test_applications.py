@@ -309,11 +309,20 @@ class CashAtTheVenueTests(ApplicationTestCase):
     def test_cash_for_someone_confirmed_earlier_who_never_paid(self):
         registration = self.apply()
         applications.approve(self.coordinator, registration)
-        response = self.take_cash(registration, amount='10000')
+        response = self.take_cash(registration, amount='15000')
         self.assertEqual(response.status_code, 200, response.data)
         registration.refresh_from_db()
         self.assertEqual(registration.status, Status.CONFIRMED)
-        self.assertEqual(registration.amount_paid, Decimal('10000'))
+        self.assertEqual(registration.amount_paid, Decimal('15000'))
+
+    def test_less_than_is_owed_is_refused(self):
+        registration = self.apply_as_guest()
+        response = self.take_cash(registration, amount='5000')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('full amount', response.data['detail'])
+        registration.refresh_from_db()
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+        self.assertEqual(registration.approval_status, Approval.AWAITING)
 
     def test_without_cash_a_paid_application_still_owes(self):
         registration = self.apply_as_guest()

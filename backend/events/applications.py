@@ -269,8 +269,13 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             registration.approved_at = timezone.now()
             fields += ['approval_status', 'approved_by', 'approved_at']
         if paid_cash:
-            received = amount if amount is not None else (
-                registration.amount_due or registration.event.price)
+            due = registration.amount_due or registration.event.price
+            received = amount if amount is not None else due
+            if due is not None and received < due:
+                # Part of the money is not the ticket: marking it paid would
+                # let them in and hide what is still owed.
+                raise ApplicationError(
+                    f'They owe ₦{due:,.0f}. Take the full amount before marking it paid.')
             registration.payment_status = EventRegistration.PaymentStatus.PAID
             registration.amount_paid = received
             registration.payment_reference = f'CASH-{registration.registration_id}'
