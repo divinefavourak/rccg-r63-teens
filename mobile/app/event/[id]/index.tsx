@@ -249,6 +249,29 @@ export default function EventDetailScreen() {
             onPress={() => router.push({ pathname: '/ticket/[id]', params: { id: registration.id } })}
             className="w-full"
           />
+        ) : event.applications_enabled && !isClosed(event) ? (
+          // Anyone applies, from a province here or as a guest; a coordinator
+          // or the registration department confirms it. A code from a
+          // coordinator still works for whoever has one.
+          <View className="gap-2">
+            {isGuest ? (
+              <Button label="Sign up to apply" onPress={() => router.push('/sign-up')} className="w-full" />
+            ) : (
+              <Button
+                label={event.is_free ? 'Apply to come' : `Apply to come · ${price}`}
+                onPress={() => router.push({ pathname: '/event/[id]/register', params: { id } })}
+                className="w-full"
+              />
+            )}
+            {!isGuest && event.group_registration_enabled && (
+              <Button
+                label="I have a code from my coordinator"
+                variant="tertiary"
+                onPress={() => router.push('/ticket/claim')}
+                className="w-full"
+              />
+            )}
+          </View>
         ) : event.group_registration_only ? (
           // Coordinators register everyone; a teen only claims. Still open
           // once registration closes: claiming is how a paid seat reaches them.

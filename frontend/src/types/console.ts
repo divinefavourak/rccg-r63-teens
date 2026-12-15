@@ -12,7 +12,7 @@
  * a compile-time constant — an administrator can change it without a deploy.
  */
 
-/** The 22 registered permission codes. Mirrors `permissions_registry.REGISTRY`. */
+/** The 24 registered permission codes. Mirrors `permissions_registry.REGISTRY`. */
 export type Permission =
   // Identity / authorization
   | 'users.view'
@@ -41,7 +41,10 @@ export type Permission =
   // Payments
   | 'payments.view'
   | 'payments.manage'
-  | 'payments.reconcile';
+  | 'payments.reconcile'
+  // The registration desk: who registered or applied, and confirming applications
+  | 'registrations.view'
+  | 'registrations.approve';
 
 /** Every code, for iteration (the Roles matrix renders one row each). */
 export const ALL_PERMISSIONS: Permission[] = [
@@ -67,6 +70,8 @@ export const ALL_PERMISSIONS: Permission[] = [
   'payments.view',
   'payments.manage',
   'payments.reconcile',
+  'registrations.view',
+  'registrations.approve',
 ];
 
 /** Human labels, for the Roles matrix and the assign-role summary. */
@@ -93,6 +98,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'payments.view': 'See payments and reconciliation',
   'payments.manage': 'Issue refunds and payment plans',
   'payments.reconcile': 'Check transfer receipts and reconcile payments',
+  'registrations.view': 'See who registered or applied, with the totals',
+  'registrations.approve': 'Confirm or decline applications',
 };
 
 /**

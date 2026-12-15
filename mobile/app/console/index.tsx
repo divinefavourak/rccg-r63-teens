@@ -8,6 +8,7 @@ import {
   useCheckInToday,
   useClassRoster,
   useCurrentLesson,
+  useDeskEvents,
   useDraftDevotionals,
   useProfile,
 } from '../../src/api/queries';
@@ -47,6 +48,7 @@ export default function TeacherHomeScreen() {
   const roster = useClassRoster(tools.roster);
   const drafts = useDraftDevotionals(tools.review);
   const groups = useBatches('', tools.groups);
+  const desk = useDeskEvents(tools.desk);
 
   const refetch = useCallback(() => {
     if (tools.lesson) lesson.refetch();
@@ -54,7 +56,8 @@ export default function TeacherHomeScreen() {
     if (tools.roster) roster.refetch();
     if (tools.review) drafts.refetch();
     if (tools.groups) groups.refetch();
-  }, [tools, lesson, events, roster, drafts, groups]);
+    if (tools.desk) desk.refetch();
+  }, [tools, lesson, events, roster, drafts, groups, desk]);
 
   const openTeen = useCallback(
     (member: ClassMember) =>
@@ -68,6 +71,9 @@ export default function TeacherHomeScreen() {
 
   const members = roster.data?.members ?? [];
   const waiting = drafts.data?.length ?? 0;
+  const deskEvents = desk.data ?? [];
+  const toConfirm = deskEvents.reduce((sum, e) => sum + e.totals.awaiting, 0);
+  const coming = deskEvents.reduce((sum, e) => sum + e.totals.holding_a_place, 0);
   const owing = (groups.data ?? []).filter(
     (g) => g.status === 'awaiting_payment' || g.status === 'part_paid',
   ).length;
@@ -296,6 +302,50 @@ export default function TeacherHomeScreen() {
               </Text>
             </View>
             <Icon name="chevronRight" size={20} color={tokens.text1} />
+          </Press>
+        )}
+
+        {/* ── Registration desk ──────────────────────────────────────── */}
+        {tools.desk && (
+          <Press
+            onPress={() =>
+              deskEvents.length === 1
+                ? router.push({ pathname: '/console/desk/[id]', params: { id: deskEvents[0].id } })
+                : router.push('/console/desk')
+            }
+            scaleTo={0.985}
+            accessibilityLabel={`Registration desk, ${toConfirm} waiting to be confirmed`}
+            className={`w-full flex-row items-center gap-3 rounded-2xl p-4 ${
+              toConfirm > 0 ? 'bg-pop-amber' : 'bg-surf-raised'
+            }`}
+            style={toConfirm > 0 ? undefined : ELEVATION.card}
+          >
+            <View
+              className={`h-10 w-10 items-center justify-center rounded-full ${
+                toConfirm > 0 ? 'bg-pop-on' : 'bg-pop-lime'
+              }`}
+            >
+              <Icon name="people" size={20} color={toConfirm > 0 ? '#FDFAF5' : POP.on} />
+            </View>
+            <View className="min-w-0 flex-1">
+              <Text
+                className={`font-ui-sb text-[16px] leading-6 ${toConfirm > 0 ? 'text-pop-on' : 'text-ink-1'}`}
+              >
+                Registration desk
+              </Text>
+              <Text
+                className={`font-ui text-[14px] leading-5 ${toConfirm > 0 ? 'text-pop-on' : 'text-ink-2'}`}
+              >
+                {desk.isPending
+                  ? 'Counting who is coming'
+                  : toConfirm > 0
+                    ? `${toConfirm} ${toConfirm === 1 ? 'application' : 'applications'} to confirm · ${coming} coming`
+                    : deskEvents.length === 0
+                      ? 'Nobody has registered for an upcoming event yet'
+                      : `${coming} coming · nothing waiting on you`}
+              </Text>
+            </View>
+            <Icon name="chevronRight" size={20} color={toConfirm > 0 ? POP.on : tokens.text1} />
           </Press>
         )}
 

@@ -248,6 +248,12 @@ export interface EventListItem {
   /** Only coordinators register; a teen claims a seat with a code instead. */
   group_registration_only?: boolean;
   /**
+   * People apply for themselves, and a coordinator (or the registration
+   * department, for a guest) confirms them. Overrides `group_registration_only`
+   * for someone without a code. Absent from a server older than it.
+   */
+  applications_enabled?: boolean;
+  /**
    * The page to share it by: the flier as a chat preview, then on into the
    * app or the web app. Absent from a server older than it.
    */
@@ -516,6 +522,11 @@ export interface EventRegistration {
   batch?: string | null;
   /** When a seat from a group was claimed on this account. */
   claimed_at?: string | null;
+  /** not_needed · awaiting · approved · declined. Absent from older servers. */
+  approval_status?: ApprovalStatus;
+  /** From outside the region: no province here. */
+  is_guest?: boolean;
+  guest_church?: string;
   /**
    * Where they sleep, on an event with bedspaces (`_bed_payload`). Null when
    * the event has none, or has run out. `is_firm` is false while a paid event
@@ -569,7 +580,11 @@ export interface EventRegistrationInput {
   attendee_email: string;
   attendee_phone: string;
   attendee_age: number;
-  attendee_province: string;
+  /** Left out for a guest: the server sets it. */
+  attendee_province?: string;
+  /** From another region or church. Needs `guest_church`. */
+  is_guest?: boolean;
+  guest_church?: string;
   attendee_parish: string;
   guardian_name: string;
   guardian_phone: string;
@@ -668,6 +683,81 @@ export interface Membership {
 }
 
 /** Permission codes, as registered in `identity/permissions_registry.py`. */
+/** Where an application stands (`EventRegistration.Approval`). */
+export type ApprovalStatus = 'not_needed' | 'awaiting' | 'approved' | 'declined';
+
+// ─── The registration desk (events/desk_views.py) ─────────────────────────
+
+/** The numbers at the top of the desk (`applications.totals`). */
+export interface DeskTotals {
+  total: number;
+  /** Everyone coming, or applying to: pending, confirmed and arrived. */
+  holding_a_place: number;
+  applied: number;
+  awaiting: number;
+  approved: number;
+  declined: number;
+  confirmed: number;
+  pending: number;
+  waitlisted: number;
+  cancelled: number;
+  checked_in: number;
+  paid: number;
+  guests: number;
+  male: number;
+  female: number;
+  groups: number;
+}
+
+export interface DeskEvent {
+  id: string;
+  title: string;
+  event_type: string;
+  start_datetime: string;
+  end_datetime: string;
+  venue: string;
+  max_attendees: number | null;
+  registration_status: string;
+  applications_enabled: boolean;
+  is_free: boolean;
+  totals: DeskTotals;
+}
+
+export interface DeskEventDetail extends DeskEvent {
+  by_province: { province: string; name: string; count: number; awaiting: number }[];
+  can_approve: boolean;
+}
+
+/** A row of `desk/registrations/` (`EventRegistrationListSerializer`). */
+export interface DeskRegistration {
+  id: string;
+  registration_id: string;
+  event: string;
+  event_title: string;
+  approval_status: ApprovalStatus;
+  is_guest: boolean;
+  guest_church: string;
+  node_name: string | null;
+  registration_type: string;
+  attendee_name: string;
+  attendee_email: string;
+  attendee_phone: string;
+  attendee_age: number | null;
+  attendee_province: string;
+  attendee_parish: string;
+  attendee_gender: string;
+  guardian_phone: string;
+  status: string;
+  payment_status: string;
+  batch_reference: string | null;
+  created_at: string;
+  /** Whether the caller may confirm or decline it now. */
+  can_decide: boolean;
+}
+
+/** Which people the desk list shows. */
+export type DeskFilter = 'awaiting' | 'coming' | 'confirmed' | 'guests' | 'applied' | 'declined' | '';
+
 export const PERM = {
   contentView: 'content.view',
   contentManage: 'content.manage',
@@ -682,6 +772,8 @@ export const PERM = {
   usersManage: 'users.manage',
   rolesView: 'roles.view',
   rolesAssign: 'roles.assign',
+  registrationsView: 'registrations.view',
+  registrationsApprove: 'registrations.approve',
 } as const;
 
 // ─── People, for leaders (identity/serializers.py, users/serializers.py) ───

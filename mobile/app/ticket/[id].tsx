@@ -134,7 +134,9 @@ export default function TicketScreen() {
     ticket.payment_status !== 'paid' &&
     ticket.payment_status !== 'not_required' &&
     ticket.payment_status !== 'refunded' &&
-    ticket.status !== 'cancelled';
+    ticket.status !== 'cancelled' &&
+    // An application is paid for once it is confirmed, not before.
+    ticket.approval_status !== 'awaiting';
   const eventDetail = useEvent(owesTransfer ? ticket?.event : undefined);
   const receipts = useMyReceipts(id, manual && !fromGroup);
   const [sending, setSending] = useState(false);
@@ -369,6 +371,20 @@ export default function TicketScreen() {
             </View>
           </View>
         </View>
+
+        {ticket.approval_status === 'awaiting' && ticket.status !== 'cancelled' && (
+          <View className="w-full gap-1 rounded-2xl bg-surf-sunken p-4">
+            <Text className="font-ui-b text-[17px] leading-6 text-ink-1">Your application is in</Text>
+            <Text className="font-ui text-[14px] leading-5 text-ink-2">
+              {ticket.is_guest
+                ? 'The registration team will confirm it. Your place is held meanwhile.'
+                : 'Your coordinator will confirm it. Your place is held meanwhile.'}
+              {ticket.payment_status === 'pending'
+                ? ' You can pay once it is confirmed, and we will tell you when.'
+                : ' We will tell you as soon as it is confirmed.'}
+            </Text>
+          </View>
+        )}
 
         {canBrag && (
           <Pressable

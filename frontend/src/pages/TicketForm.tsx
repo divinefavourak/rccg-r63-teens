@@ -32,6 +32,7 @@ interface EventOption {
   venue: string;
   registration_status: string;
   group_registration_only?: boolean;
+  applications_enabled?: boolean;
   min_age: number | null;
   max_age: number | null;
 }
@@ -98,7 +99,7 @@ const TicketForm = () => {
       .then(({ data }) => {
         const list: EventOption[] = Array.isArray(data) ? data : (data.results || []);
         // An event only coordinators register for has no form to fill here.
-        const open = list.filter(e => e.registration_status === 'open' && !e.group_registration_only);
+        const open = list.filter(e => e.registration_status === 'open' && (!e.group_registration_only || e.applications_enabled));
         setEvents(open);
         if (open.length === 1) setSelectedEventId(open[0].id);
       })

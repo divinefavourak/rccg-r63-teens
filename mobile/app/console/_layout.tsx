@@ -85,6 +85,8 @@ export default function ConsoleLayout() {
         <Stack.Screen name="groups/index" />
         <Stack.Screen name="groups/[id]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="groups/new" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="desk/index" />
+        <Stack.Screen name="desk/[id]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="people/index" />
         <Stack.Screen name="people/[id]/index" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="people/[id]/edit" options={{ animation: 'slide_from_bottom' }} />

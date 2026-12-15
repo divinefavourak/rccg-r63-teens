@@ -49,6 +49,10 @@ import type {
   Paginated,
   ProgressSummary,
   TodayResponse,
+  DeskEvent,
+  DeskEventDetail,
+  DeskFilter,
+  DeskRegistration,
 } from './types';
 
 /**
@@ -104,6 +108,10 @@ export const keys = {
   classRoster: ['console', 'class'] as const,
   classMember: (id: string) => ['console', 'class', id] as const,
   checkInToday: ['console', 'check-in', 'today'] as const,
+  deskEvents: ['console', 'desk', 'events'] as const,
+  deskEvent: (id: string) => ['console', 'desk', 'event', id] as const,
+  deskPeople: (event: string, show: string, search: string) =>
+    ['console', 'desk', 'people', event, show, search] as const,
   checkInSearch: (event: string, text: string) =>
     ['console', 'check-in', 'search', event, text] as const,
 };
@@ -935,6 +943,60 @@ export function useIdentity(enabled = true) {
  * notes both require capability checks, because roles are assigned per scope
  * and a role name tells you nothing about what it can do here.
  */
+// ─── The registration desk ─────────────────────────────────────────────────
+
+/** Upcoming events with anyone in them this person may see at the desk. */
+export function useDeskEvents(enabled = true) {
+  return useQuery({
+    queryKey: keys.deskEvents,
+    queryFn: () => api.get<DeskEvent[]>('/events/desk/events/'),
+    enabled,
+    staleTime: STALE.inbox,
+    retry: retryTransient,
+  });
+}
+
+export function useDeskEvent(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.deskEvent(id ?? ''),
+    queryFn: () => api.get<DeskEventDetail>('/events/desk/events/' + id + '/'),
+    enabled: !!id,
+    staleTime: STALE.inbox,
+    retry: retryTransient,
+  });
+}
+
+/** The people for one event. A camp is a few hundred: fetched whole, ten pages at most. */
+export function useDeskPeople(event: string | undefined, show: DeskFilter, search: string) {
+  return useQuery({
+    queryKey: keys.deskPeople(event ?? '', show, search),
+    queryFn: () => {
+      const params = new URLSearchParams({ event: event ?? '' });
+      if (show) params.set('show', show);
+      if (search.trim()) params.set('search', search.trim());
+      return fetchAllPages<DeskRegistration>('/events/desk/registrations/?' + params, {}, 10);
+    },
+    enabled: !!event,
+    staleTime: STALE.inbox,
+    retry: retryTransient,
+  });
+}
+
+/** Confirm or decline an application. Refreshes the desk's numbers and lists. */
+export function useDecideApplication() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, decision, reason }: { id: string; decision: 'approve' | 'decline'; reason?: string }) =>
+      api.post<DeskRegistration>(
+        '/events/desk/registrations/' + id + '/' + decision + '/',
+        decision === 'decline' ? { reason: reason ?? '' } : {},
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['console', 'desk'] });
+    },
+  });
+}
+
 export function useCan(permission: string, enabled = true): boolean {
   const identity = useIdentity(enabled);
   if (!identity.data) return false;

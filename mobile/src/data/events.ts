@@ -134,6 +134,23 @@ export function ticketStatus(registration: EventRegistration): { label: string; 
   const paid = registration.payment_status === 'paid';
   const free = registration.payment_status === 'not_required';
 
+  // An application: what it waits on comes before what it costs, since it
+  // cannot be paid for until someone confirms it (`events/applications.py`).
+  if (registration.approval_status === 'declined') {
+    return { label: 'Application not accepted', settled: false };
+  }
+  if (
+    registration.approval_status === 'awaiting' &&
+    (registration.status === 'pending' || registration.status === 'confirmed')
+  ) {
+    return {
+      label: registration.is_guest
+        ? 'Applied · the registration team will confirm'
+        : 'Applied · your coordinator will confirm',
+      settled: false,
+    };
+  }
+
   switch (registration.status) {
     case 'cancelled':
       // Given up for not being paid, and still payable: not the same as a
@@ -147,7 +164,11 @@ export function ticketStatus(registration: EventRegistration): { label: string; 
     case 'confirmed':
       return { label: paid ? 'Confirmed and paid' : 'Confirmed', settled: true };
     default:
-      if (!paid && !free) return { label: 'Waiting for payment', settled: false };
+      if (!paid && !free)
+        return {
+          label: registration.approval_status === 'approved' ? 'Confirmed · pay to keep it' : 'Waiting for payment',
+          settled: false,
+        };
       return { label: 'Waiting to be confirmed', settled: false };
   }
 }

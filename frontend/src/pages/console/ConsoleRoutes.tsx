@@ -32,6 +32,7 @@ import Bible from './Bible';
 import Events from './Events';
 import GroupRegistration from './GroupRegistration';
 import Payments from './Payments';
+import Registrations from './Registrations';
 import CheckIn from './CheckIn';
 import MyClass from './MyClass';
 import Notifications from './Notifications';
@@ -71,6 +72,7 @@ const SCREENS: { id: string; element: ReactNode }[] = [
   { id: 'bible', element: <Bible /> },
   { id: 'events', element: <Events /> },
   { id: 'groups', element: <GroupRegistration /> },
+  { id: 'registrations', element: <Registrations /> },
   { id: 'payments', element: <Payments /> },
   { id: 'check-in', element: <CheckIn /> },
   { id: 'my-class', element: <MyClass /> },

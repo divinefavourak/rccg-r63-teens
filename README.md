@@ -80,7 +80,7 @@ rccg-r63-teens/
 - **Today.** One devotional a day (Teenage Open Heavens), its memory verse as the Verse of the Day, and a daily challenge taken from the devotional's Action Point.
 - **Bible.** A built-in reader with several translations. A whole translation can be kept on the phone and read with no signal.
 - **Library.** Articles, podcasts, videos and the weekly teaching manuals.
-- **Events.** Register for a camp or conference, pay through Squad or send a parent a pay link, and hold a QR ticket.
+- **Events.** Register for a camp or conference, or apply and have a coordinator confirm it (guests from other regions too), make an "I'm coming" card, pay through Squad or send a parent a pay link, and hold a QR ticket.
 - **Progress.** Streaks with grace days, and reminders that stop for the day once the devotional is read.
 
 **For teachers and coordinators**
@@ -299,7 +299,7 @@ Unversioned paths under `/api/` still exist for older pages of the website. New 
 
 The church is a tree: **Parish → Area → Zone → Province → Region → National**. A person belongs to a parish. A role is always held *at a place in the tree*, for example "coordinator of this province", and reaches everything beneath that place and nothing outside it.
 
-Roles grant permissions such as publishing content, managing an event or checking people in. Code checks the permission, never the role's name. The server decides what someone may see or do; hiding a button in a client is for convenience only.
+Roles grant permissions such as publishing content, managing an event or checking people in. The Registration Department role sees who registered or applied for the events in its region and confirms applications and guests ([`docs/ops/13-applications-and-registration-desk.md`](docs/ops/13-applications-and-registration-desk.md)). Code checks the permission, never the role's name. The server decides what someone may see or do; hiding a button in a client is for convenience only.
 
 The design is in [`docs/design/phase1-hierarchy-rbac.md`](docs/design/phase1-hierarchy-rbac.md). Setting up the first roles and the tree is in [`docs/ops/04-rbac-bootstrap.md`](docs/ops/04-rbac-bootstrap.md) and [`05-hierarchy-bootstrap.md`](docs/ops/05-hierarchy-bootstrap.md).
 

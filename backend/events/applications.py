@@ -164,7 +164,9 @@ def by_province(queryset):
     return [
         {
             'province': row['attendee_province'],
-            'name': labels.get(row['attendee_province']) or row['attendee_province'] or 'Not given',
+            'name': ('Guests' if row['attendee_province'] == EventRegistration.GUEST_PROVINCE
+                     else labels.get(row['attendee_province']) or row['attendee_province']
+                     or 'Not given'),
             'count': row['count'],
             'awaiting': row['awaiting'],
         }

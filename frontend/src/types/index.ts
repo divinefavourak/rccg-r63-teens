@@ -565,6 +565,8 @@ export interface Event {
   group_registration_enabled?: boolean;
   /** Only coordinators register; a teen claims their seat in the app with a code. */
   group_registration_only?: boolean;
+  /** People apply for themselves; a coordinator, or the registration department for a guest, confirms them. */
+  applications_enabled?: boolean;
 
   // Pricing
   is_free?: boolean;

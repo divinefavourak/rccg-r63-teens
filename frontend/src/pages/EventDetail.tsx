@@ -149,7 +149,9 @@ const EventDetail = () => {
     const started = new Date(event.start_datetime).getTime() <= now;
     const regOpen = event.registration_status === 'open';
     // Coordinators register everyone for this one; a teen claims in the app.
-    const byCoordinator = Boolean(event.group_registration_only);
+    // Unless the event takes applications: then anyone applies, and a
+    // coordinator or the registration department confirms them.
+    const byCoordinator = Boolean(event.group_registration_only) && !event.applications_enabled;
     const canRegister = !started && regOpen && !registered && !byCoordinator;
     const price = eventPriceLabel(event);
     const left = spotsLeft(event);
