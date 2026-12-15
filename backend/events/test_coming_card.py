@@ -128,9 +128,27 @@ class ComingCardTests(APITestCase):
         self.event.end_datetime = datetime(2026, 12, 23, 13, 0, tzinfo=lagos)
         self.assertEqual(coming_poster.date_lines(self.event), ['21st – 23rd', 'Dec. 2026'])
         self.assertEqual(coming_poster.time_lines(self.event), ['From', '4:30pm'])
+        self.event.end_datetime = datetime(2027, 1, 2, 13, 0, tzinfo=lagos)
+        self.assertEqual(coming_poster.date_lines(self.event),
+                         ['21st Dec 2026 –', '2nd Jan 2027'])
         self.event.end_datetime = datetime(2026, 12, 21, 20, 0, tzinfo=lagos)
         self.assertEqual(coming_poster.date_lines(self.event), ['21st Dec.', '2026'])
         self.assertEqual(coming_poster.time_lines(self.event), ['4:30pm', 'prompt'])
+
+    def test_a_long_title_fits_its_corner(self):
+        from events import coming_poster
+        for title in ('Regional Teenagers Annual Convention and Leadership Conference',
+                      "WWWWWWWW CAMP CONVENTION '27", 'Supercalifragilisticexpialidocious'):
+            for line, font in coming_poster._wrap_upper(title.upper(), 310, 40):
+                self.assertLessEqual(font.getlength(line), 310, (title, line))
+
+    def test_the_year_is_the_events_own(self):
+        from datetime import datetime, timezone as tz
+        from events import coming_poster
+        # 00:30 on New Year's Day in Lagos is still the old year in UTC.
+        self.event.start_datetime = datetime(2026, 12, 31, 23, 30, tzinfo=tz.utc)
+        start, _ = coming_poster._local(self.event)
+        self.assertEqual(start.year, 2027)
 
     def test_every_phrase_and_colour_draws_a_poster(self):
         for phrase in coming_card.PHRASES:

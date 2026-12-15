@@ -975,7 +975,10 @@ export function useDeskPeople(event: string | undefined, show: DeskFilter, searc
       const params = new URLSearchParams({ event: event ?? '' });
       if (show) params.set('show', show);
       if (search.trim()) params.set('search', search.trim());
-      return fetchAllPages<DeskRegistration>('/events/desk/registrations/?' + params, {}, 10);
+      // 200 a page (the server's most), and every page: a camp can be large,
+      // and a list that stops part way looks complete when it is not.
+      params.set('page_size', '200');
+      return fetchAllPages<DeskRegistration>('/events/desk/registrations/?' + params, {}, 100);
     },
     enabled: !!event,
     staleTime: STALE.inbox,

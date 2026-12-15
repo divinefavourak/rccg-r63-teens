@@ -82,8 +82,8 @@ const Choice = ({ selected, onClick, children }: { selected: boolean; onClick: (
     </button>
 );
 
-const Label = ({ children }: { children: ReactNode }) => (
-    <span className="text-label-md text-content-secondary">{children}</span>
+const Label = ({ id, children }: { id?: string; children: ReactNode }) => (
+    <span id={id} className="text-label-md text-content-secondary">{children}</span>
 );
 
 function errorMessage(error: unknown): string {
@@ -354,8 +354,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
 
                         <div className="flex flex-col gap-5">
                             <div className="flex flex-col gap-2">
-                                <Label>Design</Label>
-                                <div role="radiogroup" className="flex flex-wrap gap-2">
+                                <Label id="coming-card-design">Design</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-design" className="flex flex-wrap gap-2">
                                     {DESIGNS.map((d) => (
                                         <Choice key={d.value} selected={design === d.value} onClick={() => setDesign(d.value)}>
                                             {d.label}
@@ -365,8 +365,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
                             </div>
 
                             <div className="flex flex-col gap-2">
-                                <Label>What it says</Label>
-                                <div role="radiogroup" className="flex flex-wrap gap-2">
+                                <Label id="coming-card-phrase">What it says</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-phrase" className="flex flex-wrap gap-2">
                                     {PHRASES.map((p) => (
                                         <Choice key={p.value} selected={phrase === p.value} onClick={() => setPhrase(p.value)}>
                                             {p.label}
@@ -376,8 +376,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
                             </div>
 
                             <div className="flex flex-col gap-2">
-                                <Label>Size</Label>
-                                <div role="radiogroup" className="flex flex-wrap gap-2">
+                                <Label id="coming-card-shape">Size</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-shape" className="flex flex-wrap gap-2">
                                     {SHAPES.map((p) => (
                                         <Choice key={p.value} selected={shape === p.value} onClick={() => setShape(p.value)}>
                                             {p.label}
@@ -387,8 +387,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
                             </div>
 
                             <div className="flex flex-col gap-2">
-                                <Label>Photo</Label>
-                                <div role="radiogroup" className="flex flex-wrap gap-2">
+                                <Label id="coming-card-photo">Photo</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-photo" className="flex flex-wrap gap-2">
                                     {PHOTOS.map((p) => (
                                         <Choice key={p.value} selected={source === p.value} onClick={() => chooseSource(p.value)}>
                                             {p.label}
@@ -414,8 +414,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
                             </div>
 
                             <div className="flex flex-col gap-2">
-                                <Label>Colour</Label>
-                                <div role="radiogroup" className="flex gap-3">
+                                <Label id="coming-card-colour">Colour</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-colour" className="flex gap-3">
                                     {THEMES.map((t) => (
                                         <button
                                             key={t.value}

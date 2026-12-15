@@ -73,6 +73,8 @@ interface DeskEventDetail extends DeskEvent {
 
 interface Person {
   id: string;
+  /** The event the row belongs to: rows of the last event stay on screen while the next loads. */
+  event: string;
   registration_id: string;
   attendee_name: string;
   attendee_phone: string;
@@ -95,6 +97,17 @@ interface Person {
 
 type Show = 'awaiting' | 'coming' | 'confirmed' | 'owing' | 'checked_in' | 'guests' | 'declined' | '';
 type Action = 'approve' | 'decline' | 'cash' | 'checkin';
+
+/**
+ * The cash amount typed in, as the server wants it ("15000" or "15000.50"),
+ * or null when it is not a positive amount. Commas, spaces and ₦ are allowed;
+ * anything else is refused rather than quietly dropped.
+ */
+function cashAmount(typed: string): string | null {
+  const cleaned = typed.replace(/[\s,₦]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+  return Number(cleaned) > 0 ? cleaned : null;
+}
 
 const naira = (value: string | null) =>
   value ? `₦${Number(value).toLocaleString('en-NG', { maximumFractionDigits: 0 })}` : '';
@@ -182,7 +195,14 @@ export const Registrations = () => {
       setDeclining(null);
       setPaying(null);
       setReason('');
-      refresh();
+      // The row just decided may have been the last on its page: go back one
+      // rather than ask for a page that no longer exists.
+      if (page > 1 && rows.length === 1 && (action === 'approve' || action === 'decline')) {
+        setPage(page - 1);
+        queryClient.invalidateQueries({ queryKey: ['desk'] });
+      } else {
+        refresh();
+      }
     } catch (error) {
       setFailure(errorText(error));
     } finally {
@@ -207,6 +227,12 @@ export const Registrations = () => {
       setExporting(false);
     }
   };
+
+  // Rows from the event chosen before stay on screen while the new one loads:
+  // never show them, or let anyone act on them, under the new event's name.
+  const stale = people.items.some((p) => p.event !== eventId);
+  const rows = stale ? [] : people.items;
+  const modalOpen = Boolean(paying || declining);
 
   const t = detail.data?.totals;
   const canApprove = Boolean(detail.data?.can_approve);
@@ -300,7 +326,7 @@ export const Registrations = () => {
             </Card>
           )}
 
-          {failure && (
+          {failure && !modalOpen && (
             <AlertBanner kind="error" className="mb-4">
               {failure}
             </AlertBanner>
@@ -332,9 +358,9 @@ export const Registrations = () => {
           <Card>
             {people.error ? (
               <ErrorState message={people.error} onRetry={people.reload} />
-            ) : people.isLoading ? (
+            ) : people.isLoading || stale ? (
               <TableSkeleton rows={6} />
-            ) : people.items.length === 0 ? (
+            ) : rows.length === 0 ? (
               <EmptyState
                 message={
                   query
@@ -359,7 +385,7 @@ export const Registrations = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {people.items.map((p) => {
+                      {rows.map((p) => {
                         const s = standing(p);
                         return (
                           <tr key={p.id}>
@@ -395,6 +421,7 @@ export const Registrations = () => {
                                   disabled={busy === p.id}
                                   onClick={() => {
                                     setAmount(p.amount_due ? String(Number(p.amount_due)) : '');
+                                    setFailure(null);
                                     setPaying(p);
                                   }}
                                 >
@@ -420,6 +447,7 @@ export const Registrations = () => {
                                     disabled={busy === p.id}
                                     onClick={() => {
                                       setReason('');
+                                      setFailure(null);
                                       setDeclining(p);
                                     }}
                                   >
@@ -439,7 +467,7 @@ export const Registrations = () => {
                   page={page}
                   pageSize={PAGE_SIZE}
                   count={people.count}
-                  shown={people.items.length}
+                  shown={rows.length}
                   noun="people"
                   onPage={setPage}
                 />
@@ -457,6 +485,11 @@ export const Registrations = () => {
               : 'This records the payment and confirms their place. '}
             It does not check them in: do that when they come through.
           </p>
+          {failure && (
+            <AlertBanner kind="error" className="mb-3">
+              {failure}
+            </AlertBanner>
+          )}
           <label className="mb-1 block text-[13px] font-semibold text-console-text" htmlFor="cash-amount">
             Amount received (₦)
           </label>
@@ -475,7 +508,14 @@ export const Registrations = () => {
               variant="primary"
               size="md"
               disabled={busy === paying.id}
-              onClick={() => decide(paying, 'cash', amount.replace(/[^\d.]/g, ''))}
+              onClick={() => {
+                const value = cashAmount(amount);
+                if (!value) {
+                  setFailure('Enter the amount they paid, in naira, for example 15000.');
+                  return;
+                }
+                decide(paying, 'cash', value);
+              }}
             >
               Record payment and confirm
             </Btn>
@@ -488,6 +528,11 @@ export const Registrations = () => {
           <p className="mb-3 text-[14px] leading-5 text-console-body">
             Their place is given back, and we tell them. Say why, so they know what to do.
           </p>
+          {failure && (
+            <AlertBanner kind="error" className="mb-3">
+              {failure}
+            </AlertBanner>
+          )}
           <textarea
             rows={3}
             value={reason}

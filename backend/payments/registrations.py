@@ -462,6 +462,9 @@ def expire_unpaid(now=None):
               created_at__lt=now - timedelta(hours=hours))
             | Q(approval_status=EventRegistration.Approval.APPROVED,
                 approved_at__lt=now - timedelta(hours=hours))
+            # Approved with no time recorded: from when it was made, as `held_since`.
+            | Q(approval_status=EventRegistration.Approval.APPROVED, approved_at__isnull=True,
+                created_at__lt=now - timedelta(hours=hours))
         )
         .filter(
             # A group's seats wait for its coordinator's payment, and a transfer

@@ -41,6 +41,7 @@ a paid one then waits for payment like any registration, and the payment
 clock starts at the confirmation, not the application.
 """
 import logging
+import uuid
 
 from django.db import transaction
 from django.db.models import Count, Q
@@ -81,6 +82,15 @@ def province_node(value):
     if not label:
         return None
     return HierarchyNode.objects.filter(node_type='province', name__iexact=label).first()
+
+
+def region_of(node):
+    """The region `node` sits in (itself, if it is one), or None above or without one."""
+    if node is None:
+        return None
+    if node.node_type == 'region':
+        return node
+    return node.get_ancestors().filter(node_type='region').first()
 
 
 def home_node(registration):
@@ -256,6 +266,10 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             if registration.approval_status == Approval.APPROVED:
                 return registration
             raise ApplicationError('This is not an application waiting to be confirmed.')
+        if paid_cash and registration.batch_id:
+            raise ApplicationError(
+                'This place is part of a coordinator’s group. Take the money against the '
+                'group, not the seat.')
         if paid_cash and registration.status == Status.WAITLISTED:
             raise ApplicationError(
                 'This person is on the waitlist. Give them a place before taking their money.')
@@ -269,22 +283,44 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             registration.approved_at = timezone.now()
             fields += ['approval_status', 'approved_by', 'approved_at']
         if paid_cash:
-            due = registration.amount_due or registration.event.price
-            received = amount if amount is not None else due
-            if due is not None and received < due:
+            charge = registration.amount_due or registration.event.price or 0
+            already = registration.amount_paid or 0
+            outstanding = max(charge - already, 0)
+            received = amount if amount is not None else outstanding
+            if received < outstanding:
                 # Part of the money is not the ticket: marking it paid would
                 # let them in and hide what is still owed.
                 raise ApplicationError(
-                    f'They owe ₦{due:,.0f}. Take the full amount before marking it paid.')
-            registration.payment_status = EventRegistration.PaymentStatus.PAID
-            registration.amount_paid = received
-            registration.payment_reference = f'CASH-{registration.registration_id}'
+                    f'They owe ₦{outstanding:,.0f}. Take the full amount before marking it paid.')
             who = user.get_full_name() or user.username
-            line = (f'Paid {received} in cash at the venue, '
+            # A payment like any other, so reconciliation and the ledger count
+            # the cash (`payments.receipts.summary`, channel `cash`).
+            from payments.models import Payment
+            payment = Payment.objects.create(
+                reference=f'CASH-{registration.registration_id}-{uuid.uuid4().hex[:6].upper()}',
+                amount=received,
+                currency='NGN',
+                status=Payment.Status.SUCCESS,
+                channel='cash',
+                registration=registration,
+                description=f'{registration.event.title}: cash at the venue for '
+                            f'{registration.registration_id}',
+                payer_email=registration.attendee_email or '',
+                payer_name=registration.attendee_name or '',
+                completed_at=timezone.now(),
+                metadata={'received_by': str(user.pk), 'received_by_name': who},
+            )
+            registration.payment_status = EventRegistration.PaymentStatus.PAID
+            # Added to what came in earlier (a part-paid transfer), not instead of it.
+            registration.amount_paid = already + received
+            registration.payment = payment
+            registration.payment_reference = payment.reference
+            line = (f'Paid ₦{received:,.0f} in cash at the venue, '
                     f'received by {who} on {timezone.localdate():%d %b %Y}.')
             registration.internal_notes = '\n'.join(
                 filter(None, [registration.internal_notes, line]))
-            fields += ['payment_status', 'amount_paid', 'payment_reference', 'internal_notes']
+            fields += ['payment_status', 'amount_paid', 'payment', 'payment_reference',
+                       'internal_notes']
         registration.save(update_fields=fields)
 
         confirmed = False

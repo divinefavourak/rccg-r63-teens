@@ -136,6 +136,10 @@ def scope_receipts(queryset, user, code=Perm.PAYMENTS_RECONCILE):
     for prefix in prefixes:
         match |= Q(batch__node__path__startswith=prefix)
         match |= Q(registration__node__path__startswith=prefix)
+        # A guest belongs to no province: their money is the event's, so it
+        # is reconciled by those who hold `code` where the event is held.
+        match |= Q(registration__isnull=False, registration__node__isnull=True,
+                   registration__event__scope_node__path__startswith=prefix)
     if whole:
         match |= Q(registration__isnull=False, registration__node__isnull=True)
     return queryset.filter(match)
@@ -152,6 +156,10 @@ def scope_payments(queryset, user, code=Perm.PAYMENTS_RECONCILE):
     for prefix in prefixes:
         match |= Q(batch__node__path__startswith=prefix)
         match |= Q(registration__node__path__startswith=prefix)
+        # A guest belongs to no province: their money is the event's, so it
+        # is reconciled by those who hold `code` where the event is held.
+        match |= Q(registration__isnull=False, registration__node__isnull=True,
+                   registration__event__scope_node__path__startswith=prefix)
     if whole:
         match |= Q(registration__isnull=False, registration__node__isnull=True)
     return queryset.filter(match)
@@ -223,6 +231,9 @@ def submit_refusal(target):
         if target.awaiting_approval:
             return ('Your application has not been confirmed yet. '
                     'Send the receipt once it is.')
+        if target.status == EventRegistration.Status.WAITLISTED:
+            return ('You are on the waiting list, so there is no place to pay for yet. '
+                    'We will tell you if one opens up.')
     if _outstanding(target) <= 0:
         return 'Nothing is outstanding.'
     return None
@@ -423,7 +434,10 @@ def summary(event, user):
             status=Payment.Status.SUCCESS),
         user, _code_for(user))
     manual = payments.filter(channel='manual_transfer').aggregate(t=Sum('amount'))['t'] or Decimal('0')
-    online = payments.exclude(channel='manual_transfer').aggregate(t=Sum('amount'))['t'] or Decimal('0')
+    # Taken at the registration desk on the day (`events.applications.approve`).
+    cash = payments.filter(channel='cash').aggregate(t=Sum('amount'))['t'] or Decimal('0')
+    online = (payments.exclude(channel__in=['manual_transfer', 'cash'])
+              .aggregate(t=Sum('amount'))['t'] or Decimal('0'))
 
     waiting = scope_receipts(
         PaymentReceipt.objects.filter(
@@ -434,10 +448,11 @@ def summary(event, user):
         'expected': expected,
         'received_online': online,
         'received_manual': manual,
-        'received': online + manual,
+        'received_cash': cash,
+        'received': online + manual + cash,
         'under_review': waiting.aggregate(t=Sum('amount_claimed'))['t'] or Decimal('0'),
         'receipts_waiting': waiting.count(),
-        'outstanding': max(expected - online - manual, Decimal('0')),
+        'outstanding': max(expected - online - manual - cash, Decimal('0')),
     }
 
 
@@ -459,6 +474,7 @@ def _scope_registrations(queryset, user):
     match = Q()
     for prefix in prefixes:
         match |= Q(node__path__startswith=prefix)
+        match |= Q(node__isnull=True, event__scope_node__path__startswith=prefix)
     if whole:
         match |= Q(node__isnull=True)
     return queryset.filter(match)

@@ -302,6 +302,16 @@ class CashAtTheVenueTests(ApplicationTestCase):
         self.assertTrue(registration.payment_reference.startswith('CASH-'))
         self.assertIn('in cash at the venue', registration.internal_notes)
         self.assertIsNone(registration.checked_in_at)
+        # Counted where the money is reconciled.
+        from payments.models import Payment
+        payment = Payment.objects.get(registration=registration, channel='cash')
+        self.assertEqual(payment.amount, Decimal('15000'))
+        self.assertEqual(payment.status, Payment.Status.SUCCESS)
+        from payments import receipts
+        treasurer = make_user('treasurer')
+        grant(treasurer, 'regional_coordinator', self.tree['r1'])
+        summary = receipts.summary(self.event, treasurer)
+        self.assertEqual(summary['received_cash'], Decimal('15000'))
 
         result = checkin.scan(self.event, registration.registration_id, self.desk)
         self.assertEqual(result['outcome'], checkin.CHECKED_IN)
@@ -314,6 +324,34 @@ class CashAtTheVenueTests(ApplicationTestCase):
         registration.refresh_from_db()
         self.assertEqual(registration.status, Status.CONFIRMED)
         self.assertEqual(registration.amount_paid, Decimal('15000'))
+
+    def test_cash_tops_up_what_was_paid_by_transfer(self):
+        registration = self.apply_as_guest()
+        applications.approve(self.desk, registration)
+        EventRegistration.objects.filter(pk=registration.pk).update(amount_paid=Decimal('6000'))
+        response = self.take_cash(registration, amount='9000')
+        self.assertEqual(response.status_code, 200, response.data)
+        registration.refresh_from_db()
+        self.assertEqual(registration.amount_paid, Decimal('15000'))
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PAID)
+
+    def test_a_nonsense_amount_is_refused(self):
+        registration = self.apply_as_guest()
+        for amount in ('Infinity', 'NaN', '-5000', 'abc', '0'):
+            response = self.take_cash(registration, amount=amount)
+            self.assertEqual(response.status_code, 400, (amount, response.data))
+        registration.refresh_from_db()
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+
+    def test_a_group_seat_is_paid_with_its_group(self):
+        registration = self.apply()
+        from events.models import RegistrationBatch
+        batch = RegistrationBatch.objects.create(
+            event=self.event, created_by=self.coordinator, node=self.tree['prov'])
+        EventRegistration.objects.filter(pk=registration.pk).update(batch=batch)
+        response = self.take_cash(registration)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('group', response.data['detail'])
 
     def test_less_than_is_owed_is_refused(self):
         registration = self.apply_as_guest()
@@ -410,6 +448,68 @@ class WholeEventTests(ApplicationTestCase):
         rows = self.client.get(f'{DESK}/registrations/', {'event': event.id}).data
         rows = rows['results'] if isinstance(rows, dict) else rows
         self.assertEqual(rows, [])
+
+
+class ScopeRuleTests(ApplicationTestCase):
+    def test_a_neighbouring_province_in_the_same_region_is_not_a_guest(self):
+        event = make_event(title='Province Rally', scope_node=self.other_province,
+                           applications_enabled=True)
+        registration = EventRegistration.objects.get(pk=self.register(
+            self.teen, payload('ada@example.com'), event).data['id'])
+        self.assertFalse(registration.is_guest)
+        self.assertEqual(registration.node, self.tree['parish_a'])
+
+    def test_a_manager_elsewhere_still_applies(self):
+        boss = make_user('boss')
+        grant(boss, 'regional_coordinator', self.tree['r2'])
+        response = self.register(boss, payload('boss@example.com'))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['approval_status'], Approval.AWAITING)
+
+    def test_confirming_from_the_events_screen_needs_the_right_to_decide(self):
+        registration = self.apply()
+        manager = make_user('manager')
+        grant(manager, 'province_coordinator', self.other_province)
+        self.client.force_authenticate(user=manager)
+        response = self.client.post(
+            f'/api/v1/events/registrations/{registration.id}/update_status/',
+            {'status': 'confirmed'}, format='json')
+        self.assertIn(response.status_code, (403, 404))
+        registration.refresh_from_db()
+        self.assertEqual(registration.approval_status, Approval.AWAITING)
+
+    def test_the_desk_checks_in_only_where_the_scanner_would(self):
+        registration = self.apply()
+        applications.approve(self.desk, registration)
+        # Placed in Region 30; view and check-in only at Prov 9.
+        door = make_user('door')
+        authz.set_membership(door, self.tree['r2'], is_primary=True)
+        grant(door, 'province_coordinator', self.tree['prov'])
+        self.client.force_authenticate(user=door)
+        rows = self.client.get(f'{DESK}/registrations/', {'event': self.event.id}).data
+        rows = rows['results'] if isinstance(rows, dict) else rows
+        self.assertEqual([row['id'] for row in rows], [str(registration.id)])
+        self.assertFalse(rows[0]['can_check_in'])
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/checkin/')
+        self.assertEqual(response.status_code, 403)
+        # The registration department, at the region, may.
+        self.client.force_authenticate(user=self.desk)
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/checkin/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_an_approved_place_with_no_time_still_expires(self):
+        from payments import registrations as registration_payments
+        self.event.is_free = False
+        self.event.price = Decimal('15000')
+        self.event.save()
+        registration = self.apply()
+        applications.approve(self.coordinator, registration)
+        EventRegistration.objects.filter(pk=registration.pk).update(
+            approved_at=None, created_at=timezone.now() - timedelta(days=3))
+        with override_settings(UNPAID_REGISTRATION_HOLD_HOURS=24,
+                               SQUAD_SECRET_KEY='sandbox_sk_test'), \
+                mock.patch('payments.registrations._announce_released'):
+            self.assertEqual(registration_payments.expire_unpaid(), 1)
 
 
 class PushTests(ApplicationTestCase):

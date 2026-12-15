@@ -569,6 +569,16 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         new_status = serializer.validated_data['status']
         notes = serializer.validated_data.get('notes', '')
 
+        # Confirming a waiting application decides it: only someone who may
+        # decide it (`applications.can_decide`) may do that from here.
+        from . import applications
+        if (new_status == 'confirmed' and registration.awaiting_approval
+                and not applications.can_decide(request.user, registration)):
+            return Response(
+                {'detail': 'Only a coordinator for this person\'s province, or the '
+                           'registration department, can confirm this application.'},
+                status=status.HTTP_403_FORBIDDEN)
+
         if new_status == 'confirmed':
             old_status = registration.confirm(request.user)
         elif new_status == 'cancelled':

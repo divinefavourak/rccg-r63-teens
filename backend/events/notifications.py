@@ -138,10 +138,31 @@ def notify_application_approved(registration):
     if registration.user_id is None:
         return None
 
-    from payments.registrations import hold_hours
-    hours = hold_hours()
-    within = f' within {hours} hour{"" if hours == 1 else "s"}' if hours else ''
-    if registration.event.pays_manually:
+    event = registration.event
+    if registration.status == registration.Status.WAITLISTED:
+        # Confirmed who they are, but the event is full: no place yet, and
+        # nothing to pay for until one opens.
+        return send(
+            registration.user,
+            NotificationType.TRANSACTIONAL,
+            'Your application is confirmed',
+            f'{event.title} is full, so you are on the waiting list. We will tell you '
+            f'if a place opens up.',
+            deep_link=_ticket_link(registration),
+            data={**_base_data(registration), 'approval_status': registration.approval_status},
+            dedupe_key=f'event:application_approved:{registration.id}',
+            defer_push=True,
+        )
+
+    from payments.registrations import pay_by
+    # Only a deadline that is enforced: a bank transfer has none.
+    deadline = pay_by(registration)
+    within = ''
+    if deadline is not None:
+        from common.dates import app_timezone
+        local = deadline.astimezone(app_timezone())
+        within = f' by {local:%A} {local.day} {local:%B} at {local:%H:%M}'
+    if event.pays_manually:
         how = 'Pay by bank transfer and upload the receipt from your ticket'
     else:
         how = 'Pay from your ticket'
@@ -149,7 +170,7 @@ def notify_application_approved(registration):
         registration.user,
         NotificationType.TRANSACTIONAL,
         'Your application is confirmed',
-        f'You can come to {registration.event.title}. {how}{within} to keep your place.',
+        f'You can come to {event.title}. {how}{within} to keep your place.',
         deep_link=_ticket_link(registration),
         data={**_base_data(registration), 'approval_status': registration.approval_status},
         dedupe_key=f'event:application_approved:{registration.id}',

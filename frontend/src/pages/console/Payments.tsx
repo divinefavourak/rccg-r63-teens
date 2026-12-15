@@ -85,6 +85,8 @@ interface Reconciliation {
     expected: string;
     received_online: string;
     received_manual: string;
+    /** Taken at the registration desk on the day. */
+    received_cash?: string;
     received: string;
     under_review: string;
     receipts_waiting: number;
@@ -488,10 +490,11 @@ export const Payments = () => {
         </AlertBanner>
       )}
 
-      <div className="mb-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-5">
+      <div className="mb-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <MetricTile label="Expected" value={s && naira(s.expected)} loading={loadingSummary} />
         <MetricTile label="Received online" value={s && naira(s.received_online)} loading={loadingSummary} />
         <MetricTile label="Received by transfer" value={s && naira(s.received_manual)} loading={loadingSummary} />
+        <MetricTile label="Paid in cash" value={s && naira(s.received_cash ?? '0')} loading={loadingSummary} />
         <MetricTile
           label="Being checked"
           value={s && naira(s.under_review)}

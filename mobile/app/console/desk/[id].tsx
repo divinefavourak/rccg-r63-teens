@@ -18,6 +18,17 @@ import { ChipRow, SearchField, TextField } from '../../../src/ui/inputs';
 import { BackHeader, EmptyState, SectionTitle, Sheet, Skeleton } from '../../../src/ui/screen';
 import { ELEVATION } from '../../../src/theme/tokens';
 
+/**
+ * The cash amount typed in, as the server wants it ("15000" or "15000.50"),
+ * or null when it is not a positive amount. Commas, spaces and ₦ are allowed;
+ * anything else is refused rather than quietly dropped.
+ */
+function cashAmount(typed: string): string | null {
+  const cleaned = typed.replace(/[\s,₦]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+  return Number(cleaned) > 0 ? cleaned : null;
+}
+
 const FILTERS = [
   { value: 'awaiting', label: 'To confirm' },
   { value: 'coming', label: 'Coming' },
@@ -40,7 +51,11 @@ function standing(person: DeskRegistration): { label: string; tone: Tone } {
   if (person.status === 'waitlisted') return { label: 'Waiting list', tone: 'calm' };
   if (person.approval_status === 'awaiting') return { label: 'Waiting to be confirmed', tone: 'calm' };
   if (person.status === 'confirmed') return { label: 'Confirmed · not checked in', tone: 'good' };
-  if (person.payment_status === 'pending') return { label: 'Confirmed, not paid yet', tone: 'calm' };
+  if (person.payment_status === 'pending')
+    return {
+      label: person.approval_status === 'approved' ? 'Confirmed, not paid yet' : 'Not paid yet',
+      tone: 'calm',
+    };
   return { label: 'Registered', tone: 'plain' };
 }
 
@@ -91,12 +106,17 @@ export default function DeskEventScreen() {
   const confirmCash = useCallback(async () => {
     if (!paying) return;
     setFailed(null);
+    const value = cashAmount(amount);
+    if (!value) {
+      setFailed('Enter the amount they paid, in naira, for example 15000.');
+      return;
+    }
     try {
-      await decide.mutateAsync({ id: paying.id, decision: 'cash', amount: amount.replace(/[^\d.]/g, '') });
+      await decide.mutateAsync({ id: paying.id, decision: 'cash', amount: value });
       setPaying(null);
     } catch (error) {
+      // Kept open, with the amount, so it can be corrected and sent again.
       setFailed(error instanceof Error ? error.message : 'That did not go through. Try again.');
-      setPaying(null);
     }
   }, [paying, amount, decide]);
 
@@ -168,7 +188,8 @@ export default function DeskEventScreen() {
             : 'You see the people from your own part of the church.'}
         </Text>
 
-        <Totals totals={data.totals} capacity={data.max_attendees} />
+        {/* Places left is an event-wide figure: only for those who see everyone. */}
+        <Totals totals={data.totals} capacity={data.whole_event ? data.max_attendees : null} />
 
         {data.by_province.length > 0 && (
           <>
@@ -200,7 +221,7 @@ export default function DeskEventScreen() {
         <SearchField label="Search by name, phone, parish or ticket" value={search} onChange={setSearch} />
         <ChipRow options={FILTERS} value={show} onChange={setShow} />
 
-        {failed && (
+        {failed && !paying && !declining && (
           <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
             {failed}
           </Text>
@@ -241,10 +262,12 @@ export default function DeskEventScreen() {
               onApprove={() => act(person, 'approve')}
               onCheckIn={() => act(person, 'checkin')}
               onCash={() => {
+                setFailed(null);
                 setAmount(person.amount_due ? String(Number(person.amount_due)) : '');
                 setPaying(person);
               }}
               onDecline={() => {
+                setFailed(null);
                 setReason('');
                 setDeclining(person);
               }}
@@ -264,6 +287,11 @@ export default function DeskEventScreen() {
               : 'This records the payment and confirms their place. '}
             It does not check them in: do that when they come through.
           </Text>
+          {!!failed && (
+            <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
+              {failed}
+            </Text>
+          )}
           <TextField
             label="Amount received (₦)"
             value={amount}
@@ -288,6 +316,11 @@ export default function DeskEventScreen() {
           <Text className="font-ui text-[14px] leading-5 text-ink-2">
             Their place is given back, and we tell them. Say why, so they know what to do.
           </Text>
+          {!!failed && (
+            <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
+              {failed}
+            </Text>
+          )}
           <TextField
             label="Reason (optional)"
             value={reason}

@@ -282,8 +282,10 @@ def _frame(card, layout, photo, initial, name, palette):
         draw.text((WIDTH // 2, top + side // 2 - side // 10), initial,
                   font=_font(_DISPLAY, int(side * 0.5)), fill=_FRAME, anchor='mm')
         if name:
+            from .coming_card import _ellipsize
             label = _fit(_DISPLAY, name.upper(), side - 60, int(side * 0.13), 28)
-            draw.text((WIDTH // 2, top + side - side // 7), name.upper(), font=label,
+            shown = _ellipsize(name.upper(), label, side - 60)
+            draw.text((WIDTH // 2, top + side - side // 7), shown, font=label,
                       fill=_FRAME, anchor='mm')
     return top + side + border
 
@@ -329,7 +331,8 @@ def _top_row(card, layout, event, region):
     _gradient_text(card, (centre, y), words, font, _GOLD, _GOLD_DEEP)
 
     # Right: the programme and its year, the way it is spoken of.
-    tag = f"{_clean(event.title).upper()} '{event.start_datetime:%y}"
+    start, _ = _local(event)
+    tag = f"{_clean(event.title).upper()} '{start:%y}"
     lines = _wrap_upper(tag, third - 10, 40)
     ty = y - 30 * (len(lines) - 1)
     for line, font in lines:
@@ -338,7 +341,13 @@ def _top_row(card, layout, event, region):
 
 
 def _wrap_upper(text, max_width, size):
-    """`text` on one or two lines of display type, shrinking to fit."""
+    """
+    `text` on one or two lines of display type, shrinking to fit by the width
+    of both lines as drawn, and cut short with an ellipsis if even the
+    smallest size is too wide.
+    """
+    from .coming_card import _ellipsize
+    smallest = 22
     font = _font(_DISPLAY, size)
     if font.getlength(text) <= max_width:
         return [(text, font)]
@@ -350,10 +359,15 @@ def _wrap_upper(text, max_width, size):
         if best is None or widest < best[0]:
             best = (widest, first, second)
     if best is None:
-        return [(text, _fit(_DISPLAY, text, max_width, size, 20))]
+        font = _fit(_DISPLAY, text, max_width, size, smallest)
+        return [(_ellipsize(text, font, max_width), font)]
     _, first, second = best
-    small = _fit(_DISPLAY, max(first, second, key=len), max_width, size, 22)
-    return [(first, small), (second, small)]
+    current = size
+    while current > smallest and max(_font(_DISPLAY, current).getlength(first),
+                                     _font(_DISPLAY, current).getlength(second)) > max_width:
+        current -= 2
+    font = _font(_DISPLAY, current)
+    return [(_ellipsize(line, font, max_width), font) for line in (first, second)]
 
 
 # ── What the bar says ────────────────────────────────────────────────────────
@@ -377,9 +391,12 @@ def date_lines(event):
     """['21st Dec.', '2026'], or ['21st – 23rd', 'Dec. 2026'] for more than a day."""
     start, end = _local(event)
     if end and end.date() != start.date():
-        if end.month == start.month:
+        if (end.year, end.month) == (start.year, start.month):
             return [f'{_ordinal(start.day)} – {_ordinal(end.day)}', f'{start:%b}. {start.year}']
-        return [f'{_ordinal(start.day)} {start:%b} –', f'{_ordinal(end.day)} {end:%b} {end.year}']
+        if end.year == start.year:
+            return [f'{_ordinal(start.day)} {start:%b} –', f'{_ordinal(end.day)} {end:%b} {end.year}']
+        return [f'{_ordinal(start.day)} {start:%b} {start.year} –',
+                f'{_ordinal(end.day)} {end:%b} {end.year}']
     return [f'{_ordinal(start.day)} {start:%b}.', f'{start.year}']
 
 

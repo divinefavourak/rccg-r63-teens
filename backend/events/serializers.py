@@ -711,11 +711,13 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
             from . import applications
             from .scoping import user_node
             node = user_node(owner)
-            scope = event.scope_node
-            if node is not None and scope is not None and not (
-                    node.pk == scope.pk or node.path.startswith(scope.path)):
+            home_region = applications.region_of(node)
+            event_region = applications.region_of(event.scope_node)
+            if (node is not None and event_region is not None
+                    and home_region is not None and home_region.pk != event_region.pk):
                 # From another region: they come as a guest, whatever they
-                # ticked, and the people running this event confirm them.
+                # ticked, and the people running this event confirm them. A
+                # neighbouring province in the same region keeps its province.
                 node = None
                 if not validated_data.get('is_guest'):
                     validated_data['is_guest'] = True
@@ -733,8 +735,9 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
             # Someone registering themself for an event that takes
             # applications is applying: it waits for a coordinator. A leader
             # entering people at a desk is not.
-            if (event.applications_enabled
-                    and validated_data['registration_type'] == EventRegistration.RegistrationType.SELF):
+            # Only someone who runs this very event skips the queue: holding
+            # events.manage somewhere else (another region) does not.
+            if event.applications_enabled and not self._registers_for_others(event):
                 validated_data['approval_status'] = EventRegistration.Approval.AWAITING
 
         # Never taken on the client's word alone: only someone who holds a

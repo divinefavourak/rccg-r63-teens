@@ -98,8 +98,12 @@ const TicketForm = () => {
     api.get('/events/events/?status=published')
       .then(({ data }) => {
         const list: EventOption[] = Array.isArray(data) ? data : (data.results || []);
-        // An event only coordinators register for has no form to fill here.
-        const open = list.filter(e => e.registration_status === 'open' && (!e.group_registration_only || e.applications_enabled));
+        // An event only coordinators register for has no form to fill here,
+        // and one taking applications is applied to from its own page, where
+        // guests can say they are guests.
+        const open = list.filter(
+          e => e.registration_status === 'open' && !e.group_registration_only && !e.applications_enabled,
+        );
         setEvents(open);
         if (open.length === 1) setSelectedEventId(open[0].id);
       })

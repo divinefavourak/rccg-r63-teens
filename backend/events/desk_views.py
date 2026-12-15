@@ -188,6 +188,13 @@ class DeskRegistrationsView(generics.ListAPIView):
         return response
 
 
+def _may_check_in(user, event):
+    """The scanner's own rule: an event this user may check people in to."""
+    if not has_any_permission(user, Perm.EVENTS_CHECKIN):
+        return False
+    return checkin.checkable_events(user).filter(pk=event.pk).exists()
+
+
 def _actions(user, registration, row):
     """What the desk may do with this person: `can_decide`, `can_take_cash`, `can_check_in`."""
     if registration is None:
@@ -200,12 +207,13 @@ def _actions(user, registration, row):
             and registration.payment_status != EventRegistration.PaymentStatus.PAID)
     row['can_decide'] = bool(decides and registration.awaiting_approval)
     row['can_take_cash'] = bool(
-        decides and live and owes and registration.status != EventRegistration.Status.WAITLISTED)
+        decides and live and owes and not registration.batch_id
+        and registration.status != EventRegistration.Status.WAITLISTED)
     row['can_check_in'] = bool(
         registration.status == EventRegistration.Status.CONFIRMED
         and not registration.awaiting_approval
         and registration.is_paid
-        and has_any_permission(user, Perm.EVENTS_CHECKIN))
+        and _may_check_in(user, registration.event))
     return row
 
 
@@ -242,6 +250,21 @@ def _row(user, registration):
     return _actions(user, registration, dict(EventRegistrationListSerializer(registration).data))
 
 
+def _amount(value):
+    """A cash amount from the request: None when not given, else a positive naira sum."""
+    if value in ('', None):
+        return None
+    from decimal import Decimal, InvalidOperation
+    try:
+        amount = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        raise applications.ApplicationError('Enter the amount they paid, in naira.')
+    # Not a number, infinite, negative or more than the field can hold.
+    if not amount.is_finite() or amount <= 0 or amount >= Decimal('100000000'):
+        raise applications.ApplicationError('Enter the amount they paid, in naira.')
+    return amount.quantize(Decimal('0.01'))
+
+
 def _flag(value):
     return value is True or str(value).lower() in ('true', '1', 'yes')
 
@@ -250,17 +273,7 @@ class ApproveApplicationView(_Decision):
     """Confirm an application; with `paid_cash`, also record the money handed over."""
 
     def decide(self, request, registration):
-        amount = request.data.get('amount')
-        if amount in ('', None):
-            amount = None
-        else:
-            try:
-                from decimal import Decimal, InvalidOperation
-                amount = Decimal(str(amount))
-                if amount <= 0:
-                    raise InvalidOperation
-            except (InvalidOperation, ValueError):
-                raise applications.ApplicationError('Enter the amount they paid.')
+        amount = _amount(request.data.get('amount'))
         return applications.approve(
             request.user, registration,
             note=str(request.data.get('note') or '')[:500],
@@ -290,6 +303,10 @@ class DeskCheckInView(APIView):
         )
         if registration is None:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if not _may_check_in(request.user, registration.event):
+            return Response(
+                {'detail': 'You cannot check people in to this event.'},
+                status=status.HTTP_403_FORBIDDEN)
         result = checkin.scan(registration.event, registration.registration_id, request.user,
                               method='manual', notes='From the registration desk')
         if result['outcome'] not in (checkin.CHECKED_IN, checkin.ALREADY_CHECKED_IN):

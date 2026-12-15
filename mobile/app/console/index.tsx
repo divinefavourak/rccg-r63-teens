@@ -338,7 +338,9 @@ export default function TeacherHomeScreen() {
               >
                 {desk.isPending
                   ? 'Counting who is coming'
-                  : toConfirm > 0
+                  : desk.isError && !desk.data
+                    ? 'We couldn’t load the desk. Open it to try again.'
+                    : toConfirm > 0
                     ? `${toConfirm} ${toConfirm === 1 ? 'application' : 'applications'} to confirm · ${coming} coming`
                     : deskEvents.length === 0
                       ? 'Nobody has registered for an upcoming event yet'

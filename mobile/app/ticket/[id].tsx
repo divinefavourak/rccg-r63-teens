@@ -135,6 +135,8 @@ export default function TicketScreen() {
     ticket.payment_status !== 'not_required' &&
     ticket.payment_status !== 'refunded' &&
     ticket.status !== 'cancelled' &&
+    // A waiting list has no place to pay for yet.
+    ticket.status !== 'waitlisted' &&
     // An application is paid for once it is confirmed, not before.
     ticket.approval_status !== 'awaiting';
   const eventDetail = useEvent(owesTransfer ? ticket?.event : undefined);
@@ -377,9 +379,14 @@ export default function TicketScreen() {
             <Text className="font-ui-b text-[17px] leading-6 text-ink-1">Your application is in</Text>
             <Text className="font-ui text-[14px] leading-5 text-ink-2">
               {ticket.is_guest
-                ? 'The registration team will confirm it. Your place is held meanwhile.'
-                : 'Your coordinator will confirm it. Your place is held meanwhile.'}
-              {ticket.payment_status === 'pending'
+                ? 'The registration team will confirm it.'
+                : 'Your coordinator will confirm it.'}
+              {ticket.status === 'waitlisted'
+                ? ' The event is full, so you are on the waiting list: there is no place held for you yet.'
+                : ' Your place is held meanwhile.'}
+              {ticket.status === 'waitlisted'
+                ? ' We will tell you if a place opens up.'
+                : ticket.payment_status === 'pending'
                 ? ' You can pay once it is confirmed, and we will tell you when.'
                 : ' We will tell you as soon as it is confirmed.'}
             </Text>
