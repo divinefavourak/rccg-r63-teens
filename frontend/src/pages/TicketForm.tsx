@@ -32,6 +32,7 @@ interface EventOption {
   venue: string;
   registration_status: string;
   group_registration_only?: boolean;
+  applications_enabled?: boolean;
   min_age: number | null;
   max_age: number | null;
 }
@@ -41,6 +42,8 @@ const TicketForm = () => {
   const { user } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [events, setEvents] = useState<EventOption[]>([]);
+  // Events taking applications are applied to from their own page.
+  const [applying, setApplying] = useState<EventOption[]>([]);
   const [selectedEventId, setSelectedEventId] = useState('');
   const [loadingEvents, setLoadingEvents] = useState(true);
 
@@ -97,9 +100,14 @@ const TicketForm = () => {
     api.get('/events/events/?status=published')
       .then(({ data }) => {
         const list: EventOption[] = Array.isArray(data) ? data : (data.results || []);
-        // An event only coordinators register for has no form to fill here.
-        const open = list.filter(e => e.registration_status === 'open' && !e.group_registration_only);
+        // An event only coordinators register for has no form to fill here,
+        // and one taking applications is applied to from its own page, where
+        // guests can say they are guests.
+        const open = list.filter(
+          e => e.registration_status === 'open' && !e.group_registration_only && !e.applications_enabled,
+        );
         setEvents(open);
+        setApplying(list.filter(e => e.registration_status === 'open' && e.applications_enabled));
         if (open.length === 1) setSelectedEventId(open[0].id);
       })
       .catch(() => toast.error('Failed to load events'))
@@ -279,7 +287,9 @@ const TicketForm = () => {
               <p className="text-sm text-gray-500 dark:text-gray-400">Loading events…</p>
             ) : events.length === 0 ? (
               <p className="text-sm text-gray-500 dark:text-gray-400">
-                No events are currently open for registration.
+                {applying.length > 0
+                  ? 'No events take tickets here right now.'
+                  : 'No events are currently open for registration.'}
               </p>
             ) : (
               <select
@@ -298,6 +308,20 @@ const TicketForm = () => {
                   </option>
                 ))}
               </select>
+            )}
+            {!loadingEvents && applying.length > 0 && (
+              <div className="mt-3 text-sm text-gray-600 dark:text-gray-300">
+                <p>Applying to an event? Apply from its page, where guests from other churches can say so:</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {applying.map(ev => (
+                    <li key={ev.id}>
+                      <Link to={`/events/${ev.id}`} className="text-primary-600 dark:text-primary-400 underline">
+                        {ev.title}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {!selectedEventId && !loadingEvents && events.length > 0 && (
               <p className="text-xs text-amber-600 dark:text-amber-400 mt-2 font-medium">

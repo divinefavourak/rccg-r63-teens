@@ -152,12 +152,14 @@ const EventRegistrationDialog = ({ event, prefill, onClose, onRegistered }: Prop
         }
         setSubmitting(true);
         try {
-            const { data } = await api.post<{ id: string; status: string }>(`/events/events/${event.id}/register/`, {
+            const { data } = await api.post<{ id: string; status: string; approval_status?: string }>(`/events/events/${event.id}/register/`, {
                 ...form,
                 attendee_age: Number(form.attendee_age),
             });
             // A full event with a waitlist takes the registration, but holds no place yet.
-            if (data.status === 'waitlisted') {
+            if (data.approval_status === 'awaiting') {
+                toast.success('Application sent. We’ll email you once it is confirmed.');
+            } else if (data.status === 'waitlisted') {
                 toast.success('You’re on the waitlist. We’ll email you if a place opens up.');
             } else {
                 toast.success('Registered. A confirmation is on its way to your email.');
@@ -234,9 +236,12 @@ const EventRegistrationDialog = ({ event, prefill, onClose, onRegistered }: Prop
                                             {p.label}
                                         </option>
                                     ))}
+                                    {/* From another region or church. The server files it as a
+                                        guest, with the parish below as where they come from. */}
+                                    <option value="guest">I’m a guest (another region or church)</option>
                                 </select>
                             </Field>
-                            <Field label="Parish *">
+                            <Field label={form.attendee_province === 'guest' ? 'Your church and region *' : 'Parish *'}>
                                 <input
                                     name="attendee_parish"
                                     required
@@ -244,7 +249,7 @@ const EventRegistrationDialog = ({ event, prefill, onClose, onRegistered }: Prop
                                     value={form.attendee_parish}
                                     onChange={handleInput}
                                     className={`${FIELD} disabled:opacity-50`}
-                                    placeholder="e.g. RCCG Victory Parish"
+                                    placeholder={form.attendee_province === 'guest' ? 'e.g. RCCG Region 12, Grace Parish' : 'e.g. RCCG Victory Parish'}
                                 />
                             </Field>
                         </Group>

@@ -10,6 +10,7 @@ import type {
   ComingCard,
   ComingCardInput,
   ComingCardPhotoSource,
+  ComingCardDesign,
   ComingCardPhrase,
   ComingCardShape,
   ComingCardTheme,
@@ -22,7 +23,13 @@ import { ChipRow } from '../../src/ui/inputs';
 import { BackHeader, EmptyState, Skeleton } from '../../src/ui/screen';
 import { useTokens } from '../../src/theme/ThemeProvider';
 
+const DESIGNS: { value: ComingCardDesign; label: string }[] = [
+  { value: 'poster', label: 'Poster' },
+  { value: 'classic', label: 'Simple' },
+];
+
 const PHRASES: { value: ComingCardPhrase; label: string }[] = [
+  { value: 'attending', label: 'I will be attending' },
   { value: 'coming', label: 'I’m coming!' },
   { value: 'there', label: 'I’ll be there!' },
 ];
@@ -74,8 +81,10 @@ export default function ComingCardScreen() {
   const mine = useMyRegistrations(!isGuest);
   const ticket = (mine.data ?? []).find((r) => r.id === id);
 
-  const [phrase, setPhrase] = useState<ComingCardPhrase>('coming');
-  const [theme, setTheme] = useState<ComingCardTheme>('green');
+  // The poster, like a programme flier, glowing amber: what most teens post.
+  const [design, setDesign] = useState<ComingCardDesign>('poster');
+  const [phrase, setPhrase] = useState<ComingCardPhrase>('attending');
+  const [theme, setTheme] = useState<ComingCardTheme>('amber');
   const [shape, setShape] = useState<ComingCardShape>('story');
   const [source, setSource] = useState<ComingCardPhotoSource>('profile');
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -93,7 +102,7 @@ export default function ComingCardScreen() {
   // The choices as one value. The last card drawn is kept with the choices it
   // was drawn for: after a failed change it stays on screen, faded, but it is
   // not what the teen asked for, so it cannot be shared.
-  const choices = `${phrase}|${theme}|${shape}|${source}|${source === 'upload' ? pickedCount : 0}`;
+  const choices = `${design}|${phrase}|${theme}|${shape}|${source}|${source === 'upload' ? pickedCount : 0}`;
   const [drawn, setDrawn] = useState<{ choices: string; card: ComingCard } | null>(null);
   const card = drawn?.card ?? null;
   const ready = drawn?.choices === choices && !draw.isPending;
@@ -109,6 +118,7 @@ export default function ComingCardScreen() {
     mutate(
       {
         registration: ticket.id,
+        design,
         phrase,
         theme,
         shape,
@@ -122,7 +132,7 @@ export default function ComingCardScreen() {
       },
     );
     // `attempt` is here only so Try again asks once more.
-  }, [ticket, phrase, theme, shape, source, picked, choices, attempt, mutate]);
+  }, [ticket, design, phrase, theme, shape, source, picked, choices, attempt, mutate]);
 
   const pickPhoto = useCallback(async () => {
     setPickError(null);
@@ -290,6 +300,11 @@ export default function ComingCardScreen() {
             {retry}
           </View>
         )}
+
+        <View className="gap-2">
+          <Text className="font-ui-sb text-[14px] leading-5 text-ink-2">Design</Text>
+          <ChipRow wrap options={DESIGNS} value={design} onChange={setDesign} />
+        </View>
 
         <View className="gap-2">
           <Text className="font-ui-sb text-[14px] leading-5 text-ink-2">What it says</Text>

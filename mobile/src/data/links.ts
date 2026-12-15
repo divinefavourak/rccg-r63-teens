@@ -27,6 +27,10 @@ export function routeFor(link: string | null | undefined): Href | null {
   if (group) return { pathname: '/console/groups/[id]', params: { id: group[1] } };
   if (link.startsWith('/console/groups')) return '/console/groups';
 
+  const desk = /^\/console\/desk\/([^/?]+)/.exec(link);
+  if (desk) return { pathname: '/console/desk/[id]', params: { id: desk[1] } };
+  if (link.startsWith('/console/desk')) return '/console/desk';
+
   if (link.startsWith('/settings/notifications')) return '/settings/notifications';
   if (link.startsWith('/settings')) return '/settings';
   if (link.startsWith('/notifications')) return '/notifications';

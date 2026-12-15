@@ -3,7 +3,8 @@ import { Check, Copy, Download, ImagePlus, Share2, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import api from '../../api/axios';
 
-type Phrase = 'coming' | 'there';
+type Phrase = 'attending' | 'coming' | 'there';
+type Design = 'poster' | 'classic';
 type Theme = 'green' | 'amber' | 'violet' | 'pink' | 'sky';
 type PhotoSource = 'profile' | 'upload' | 'none';
 /** Full screen for a status or story (9:16), or 4:5 for a feed post. */
@@ -19,7 +20,13 @@ type ComingCard = {
     used_photo: boolean;
 };
 
+const DESIGNS: { value: Design; label: string }[] = [
+    { value: 'poster', label: 'Poster' },
+    { value: 'classic', label: 'Simple' },
+];
+
 const PHRASES: { value: Phrase; label: string }[] = [
+    { value: 'attending', label: 'I will be attending' },
     { value: 'coming', label: 'I’m coming!' },
     { value: 'there', label: 'I’ll be there!' },
 ];
@@ -75,8 +82,8 @@ const Choice = ({ selected, onClick, children }: { selected: boolean; onClick: (
     </button>
 );
 
-const Label = ({ children }: { children: ReactNode }) => (
-    <span className="text-label-md text-content-secondary">{children}</span>
+const Label = ({ id, children }: { id?: string; children: ReactNode }) => (
+    <span id={id} className="text-label-md text-content-secondary">{children}</span>
 );
 
 function errorMessage(error: unknown): string {
@@ -102,15 +109,16 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
     const panelRef = useRef<HTMLDivElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
 
-    const [phrase, setPhrase] = useState<Phrase>('coming');
-    const [theme, setTheme] = useState<Theme>('green');
+    const [design, setDesign] = useState<Design>('poster');
+    const [phrase, setPhrase] = useState<Phrase>('attending');
+    const [theme, setTheme] = useState<Theme>('amber');
     const [shape, setShape] = useState<Shape>('story');
     const [source, setSource] = useState<PhotoSource>('profile');
     const [upload, setUpload] = useState<{ file: File; n: number } | null>(null);
 
     // Which choices the last answer was for. While it is not the current
     // ones, a card is being drawn.
-    const choices = `${phrase}|${theme}|${shape}|${source}|${source === 'upload' ? (upload?.n ?? 0) : 0}`;
+    const choices = `${design}|${phrase}|${theme}|${shape}|${source}|${source === 'upload' ? (upload?.n ?? 0) : 0}`;
     const [answer, setAnswer] = useState<{ choices: string; error: string | null } | null>(null);
     // The last card drawn, and the choices it was drawn for. After a failed
     // change it stays on screen, faded, but is not what the teen asked for,
@@ -190,6 +198,7 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
         let request;
         if (source === 'upload' && upload) {
             const body = new FormData();
+            body.append('design', design);
             body.append('phrase', phrase);
             body.append('theme', theme);
             body.append('shape', shape);
@@ -197,7 +206,7 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
             body.append('photo', upload.file, upload.file.name);
             request = api.post<ComingCard>(path, body, { headers: { 'Content-Type': 'multipart/form-data' } });
         } else {
-            request = api.post<ComingCard>(path, { phrase, theme, shape, photo_source: source });
+            request = api.post<ComingCard>(path, { design, phrase, theme, shape, photo_source: source });
         }
         request
             .then(({ data }) => {
@@ -208,7 +217,7 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
             .catch((err) => {
                 if (latest.current === choices) setAnswer({ choices, error: errorMessage(err) });
             });
-    }, [registrationId, choices, phrase, theme, shape, source, upload]);
+    }, [registrationId, choices, design, phrase, theme, shape, source, upload]);
 
     const onFile = (e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -345,8 +354,19 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
 
                         <div className="flex flex-col gap-5">
                             <div className="flex flex-col gap-2">
-                                <Label>What it says</Label>
-                                <div role="radiogroup" className="flex flex-wrap gap-2">
+                                <Label id="coming-card-design">Design</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-design" className="flex flex-wrap gap-2">
+                                    {DESIGNS.map((d) => (
+                                        <Choice key={d.value} selected={design === d.value} onClick={() => setDesign(d.value)}>
+                                            {d.label}
+                                        </Choice>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="flex flex-col gap-2">
+                                <Label id="coming-card-phrase">What it says</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-phrase" className="flex flex-wrap gap-2">
                                     {PHRASES.map((p) => (
                                         <Choice key={p.value} selected={phrase === p.value} onClick={() => setPhrase(p.value)}>
                                             {p.label}
@@ -356,8 +376,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
                             </div>
 
                             <div className="flex flex-col gap-2">
-                                <Label>Size</Label>
-                                <div role="radiogroup" className="flex flex-wrap gap-2">
+                                <Label id="coming-card-shape">Size</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-shape" className="flex flex-wrap gap-2">
                                     {SHAPES.map((p) => (
                                         <Choice key={p.value} selected={shape === p.value} onClick={() => setShape(p.value)}>
                                             {p.label}
@@ -367,8 +387,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
                             </div>
 
                             <div className="flex flex-col gap-2">
-                                <Label>Photo</Label>
-                                <div role="radiogroup" className="flex flex-wrap gap-2">
+                                <Label id="coming-card-photo">Photo</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-photo" className="flex flex-wrap gap-2">
                                     {PHOTOS.map((p) => (
                                         <Choice key={p.value} selected={source === p.value} onClick={() => chooseSource(p.value)}>
                                             {p.label}
@@ -394,8 +414,8 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
                             </div>
 
                             <div className="flex flex-col gap-2">
-                                <Label>Colour</Label>
-                                <div role="radiogroup" className="flex gap-3">
+                                <Label id="coming-card-colour">Colour</Label>
+                                <div role="radiogroup" aria-labelledby="coming-card-colour" className="flex gap-3">
                                     {THEMES.map((t) => (
                                         <button
                                             key={t.value}

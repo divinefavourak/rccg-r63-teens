@@ -70,7 +70,7 @@ interface LedgerRow {
   id: string;
   reference: string;
   amount: string;
-  kind: 'online' | 'manual';
+  kind: 'online' | 'manual' | 'cash';
   channel: string;
   payer_name: string;
   for_reference: string;
@@ -85,6 +85,8 @@ interface Reconciliation {
     expected: string;
     received_online: string;
     received_manual: string;
+    /** Taken at the registration desk on the day. */
+    received_cash?: string;
     received: string;
     under_review: string;
     receipts_waiting: number;
@@ -488,10 +490,11 @@ export const Payments = () => {
         </AlertBanner>
       )}
 
-      <div className="mb-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-5">
+      <div className="mb-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <MetricTile label="Expected" value={s && naira(s.expected)} loading={loadingSummary} />
         <MetricTile label="Received online" value={s && naira(s.received_online)} loading={loadingSummary} />
         <MetricTile label="Received by transfer" value={s && naira(s.received_manual)} loading={loadingSummary} />
+        <MetricTile label="Paid in cash" value={s && naira(s.received_cash ?? '0')} loading={loadingSummary} />
         <MetricTile
           label="Being checked"
           value={s && naira(s.under_review)}
@@ -568,7 +571,13 @@ export const Payments = () => {
                     <Td>{dayOf(p.completed_at)}</Td>
                     <Td className="font-mono text-[13px]">{p.for_reference}</Td>
                     <Td>{p.node || '—'}</Td>
-                    <Td>{p.kind === 'manual' ? 'Bank transfer' : `Online${p.channel ? ` (${p.channel})` : ''}`}</Td>
+                    <Td>
+                      {p.kind === 'manual'
+                        ? 'Bank transfer'
+                        : p.kind === 'cash'
+                          ? 'Cash at the venue'
+                          : `Online${p.channel ? ` (${p.channel})` : ''}`}
+                    </Td>
                     <Td className="tabular-nums font-semibold">{naira(p.amount)}</Td>
                     <Td className="font-mono text-[12px] text-console-body">{p.bank_reference || p.reference}</Td>
                   </tr>

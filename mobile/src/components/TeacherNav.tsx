@@ -56,6 +56,17 @@ const TABS: Tab[] = [
     show: (tools) => tools.people,
   },
   {
+    // The registration department's own place. A coordinator, who has
+    // Groups here already, reaches the desk from the card on Home instead,
+    // so the nav keeps to five places.
+    key: 'desk',
+    label: 'Desk',
+    icon: 'ticket',
+    href: '/console/desk',
+    owns: (path) => path.startsWith('/console/desk'),
+    show: (tools) => tools.desk && !tools.groups,
+  },
+  {
     key: 'groups',
     label: 'Groups',
     icon: 'ticket',

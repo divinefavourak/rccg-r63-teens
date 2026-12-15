@@ -60,6 +60,11 @@ class Perm:
     # Checking bank-transfer receipts against the statement and recording the
     # money: `payments/receipts.py`. Narrower than manage, which refunds.
     PAYMENTS_RECONCILE = 'payments.reconcile'
+    # The registration desk (`events/applications.py`): everyone who registered
+    # or applied for an event, with the totals, and deciding applications. Held
+    # where the person's home node, or a guest's event, sits in their subtree.
+    REGISTRATIONS_VIEW = 'registrations.view'
+    REGISTRATIONS_APPROVE = 'registrations.approve'
 
 
 # (code, human label) — the full registered vocabulary for this phase.
@@ -86,6 +91,8 @@ REGISTRY = [
     (Perm.PAYMENTS_VIEW, 'View payments/reconciliation'),
     (Perm.PAYMENTS_MANAGE, 'Manage payments/refunds'),
     (Perm.PAYMENTS_RECONCILE, 'Verify transfer receipts and reconcile payments'),
+    (Perm.REGISTRATIONS_VIEW, 'See who registered or applied for events, with the totals'),
+    (Perm.REGISTRATIONS_APPROVE, 'Confirm or decline applications to come to an event'),
 ]
 
 ALL_PERMISSION_CODES = [code for code, _ in REGISTRY]
@@ -122,6 +129,7 @@ ROLE_SEED = [
             Perm.MEDIA_MANAGE, Perm.EVENTS_VIEW, Perm.EVENTS_MANAGE,
             Perm.EVENTS_CHECKIN, Perm.PAYMENTS_VIEW, Perm.PAYMENTS_MANAGE,
             Perm.PAYMENTS_RECONCILE,
+            Perm.REGISTRATIONS_VIEW, Perm.REGISTRATIONS_APPROVE,
         ],
         'is_system': True,
     },
@@ -138,6 +146,7 @@ ROLE_SEED = [
             # Checks the transfer receipts its provinces send for group
             # registrations.
             Perm.EVENTS_CHECKIN, Perm.PAYMENTS_VIEW, Perm.PAYMENTS_RECONCILE,
+            Perm.REGISTRATIONS_VIEW, Perm.REGISTRATIONS_APPROVE,
         ],
         'is_system': True,
     },
@@ -157,6 +166,9 @@ ROLE_SEED = [
             Perm.ROLES_VIEW, Perm.ROLES_ASSIGN, Perm.HIERARCHY_VIEW,
             Perm.CONTENT_VIEW, Perm.EVENTS_VIEW, Perm.EVENTS_MANAGE,
             Perm.EVENTS_CHECKIN, Perm.PAYMENTS_VIEW,
+            # Confirms the applications of the people in their province
+            # (December 2026, migration identity/0009).
+            Perm.REGISTRATIONS_VIEW, Perm.REGISTRATIONS_APPROVE,
         ],
         'is_system': True,
     },
@@ -203,6 +215,24 @@ ROLE_SEED = [
             Perm.HIERARCHY_VIEW,
             Perm.CONTENT_VIEW, Perm.CONTENT_PUBLISH, Perm.CONTENT_MANAGE,
             Perm.MEDIA_MANAGE,
+        ],
+        'is_system': True,
+    },
+    {
+        # The registration department (December 2026, migration identity/0009).
+        # Sees everyone who registered or applied for the events in their part
+        # of the church, with the totals, and confirms applications: guests
+        # from outside the region, people with no province, and anyone whose
+        # coordinator has not got to them yet. Checks people in at the door.
+        # Not events.manage: they do not edit events or run groups.
+        'code': 'registration_officer',
+        'label': 'Registration Department',
+        'description': 'Sees who registered or applied for events, confirms '
+                       'applications and guests, and checks people in.',
+        'allowed_node_types': [_NATIONAL, _REGION],
+        'permissions': [
+            Perm.HIERARCHY_VIEW, Perm.EVENTS_VIEW, Perm.EVENTS_CHECKIN,
+            Perm.REGISTRATIONS_VIEW, Perm.REGISTRATIONS_APPROVE,
         ],
         'is_system': True,
     },

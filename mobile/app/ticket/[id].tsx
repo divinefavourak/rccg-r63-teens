@@ -107,6 +107,18 @@ export default function TicketScreen() {
     return () => clearInterval(timer);
   }, [atTheDoor, refetch]);
 
+  // While an application waits, the answer can come while the app is in the
+  // background, and a push may not arrive. Ask again whenever the app comes
+  // back, so a confirmed application can be paid for without leaving.
+  const awaiting = ticket?.approval_status === 'awaiting';
+  useEffect(() => {
+    if (!awaiting) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refetch();
+    });
+    return () => sub.remove();
+  }, [awaiting, refetch]);
+
   // ── Paying ────────────────────────────────────────────────────────────
   // The paying itself happens on Squad's page, in the browser. This screen
   // sends the teen there, and notices when they come back. What marks the
@@ -134,7 +146,11 @@ export default function TicketScreen() {
     ticket.payment_status !== 'paid' &&
     ticket.payment_status !== 'not_required' &&
     ticket.payment_status !== 'refunded' &&
-    ticket.status !== 'cancelled';
+    ticket.status !== 'cancelled' &&
+    // A waiting list has no place to pay for yet.
+    ticket.status !== 'waitlisted' &&
+    // An application is paid for once it is confirmed, not before.
+    ticket.approval_status !== 'awaiting';
   const eventDetail = useEvent(owesTransfer ? ticket?.event : undefined);
   const receipts = useMyReceipts(id, manual && !fromGroup);
   const [sending, setSending] = useState(false);
@@ -369,6 +385,25 @@ export default function TicketScreen() {
             </View>
           </View>
         </View>
+
+        {ticket.approval_status === 'awaiting' && ticket.status !== 'cancelled' && (
+          <View className="w-full gap-1 rounded-2xl bg-surf-sunken p-4">
+            <Text className="font-ui-b text-[17px] leading-6 text-ink-1">Your application is in</Text>
+            <Text className="font-ui text-[14px] leading-5 text-ink-2">
+              {ticket.is_guest
+                ? 'The registration team will confirm it.'
+                : 'Your coordinator will confirm it.'}
+              {ticket.status === 'waitlisted'
+                ? ' The event is full, so you are on the waiting list: there is no place held for you yet.'
+                : ' Your place is held meanwhile.'}
+              {ticket.status === 'waitlisted'
+                ? ' We will tell you if a place opens up.'
+                : ticket.payment_status === 'pending'
+                ? ' You can pay once it is confirmed, and we will tell you when.'
+                : ' We will tell you as soon as it is confirmed.'}
+            </Text>
+          </View>
+        )}
 
         {canBrag && (
           <Pressable

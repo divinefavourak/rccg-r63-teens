@@ -40,6 +40,14 @@ export interface TeacherTools {
   assignRoles: boolean;
   /** Moving someone to another province, zone, area or parish. */
   movePeople: boolean;
+  /**
+   * The registration desk: who registered or applied for an event, with the
+   * totals. The registration department has it, and so do coordinators, for
+   * their own people.
+   */
+  desk: boolean;
+  /** Confirming or declining applications at the desk. */
+  decide: boolean;
 }
 
 export function useTeacherTools(): TeacherTools {
@@ -56,10 +64,12 @@ export function useTeacherTools(): TeacherTools {
   const editPeople = useCan(PERM.usersManage, !isGuest);
   const assignRoles = useCan(PERM.rolesAssign, !isGuest);
   const movePeople = useCan(PERM.membershipsManage, !isGuest);
+  const desk = useCan(PERM.registrationsView, !isGuest);
+  const decide = useCan(PERM.registrationsApprove, !isGuest);
 
   return {
     ready: isGuest || !identity.isPending,
-    any: lesson || roster || checkIn || review || groups || people,
+    any: lesson || roster || checkIn || review || groups || people || desk,
     lesson,
     roster,
     checkIn,
@@ -70,5 +80,7 @@ export function useTeacherTools(): TeacherTools {
     editPeople,
     assignRoles,
     movePeople,
+    desk,
+    decide,
   };
 }

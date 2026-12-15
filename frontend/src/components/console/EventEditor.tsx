@@ -39,6 +39,7 @@ const FIELD_NAMES: Record<string, string> = {
   event_type: 'Type',
   description: 'Description',
   short_description: 'Short description',
+  theme: 'Theme',
   start_datetime: 'Starts',
   end_datetime: 'Ends',
   venue: 'Venue',
@@ -67,6 +68,7 @@ export interface EventDraft {
   event_type?: string;
   description?: string;
   short_description?: string;
+  theme?: string;
   start_datetime?: string;
   end_datetime?: string;
   venue?: string;
@@ -87,6 +89,7 @@ export interface EventDraft {
   payment_instructions?: string;
   group_registration_enabled?: boolean;
   group_registration_only?: boolean;
+  applications_enabled?: boolean;
   group_discount_threshold?: number | null;
   group_discount_price?: string | number | null;
 }
@@ -159,6 +162,7 @@ export const EventEditor = ({
     event_type: event?.event_type ?? 'service',
     description: event?.description ?? '',
     short_description: event?.short_description ?? '',
+    theme: event?.theme ?? '',
     start_datetime: toLocalInput(event?.start_datetime),
     end_datetime: toLocalInput(event?.end_datetime),
     venue: event?.venue ?? '',
@@ -178,6 +182,7 @@ export const EventEditor = ({
     payment_instructions: event?.payment_instructions ?? '',
     group_registration_enabled: event?.group_registration_enabled ?? true,
     group_registration_only: event?.group_registration_only ?? false,
+    applications_enabled: event?.applications_enabled ?? false,
     group_discount_threshold: event?.group_discount_threshold ?? null,
     group_discount_price: event?.group_discount_price ?? '',
   });
@@ -565,6 +570,29 @@ export const EventEditor = ({
               </label>
             ))}
           </div>
+          {/* Applications: anyone applies in the app, and the coordinator for
+              their province, or the registration department for a guest,
+              confirms them (`events/applications.py`). Works with any of the
+              three above, and lets people in even when only coordinators
+              register groups. */}
+          <label className="mt-3 flex cursor-pointer gap-2 rounded-console-md border border-console-border p-3">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={!!form.applications_enabled}
+              onChange={(e) => set('applications_enabled', e.target.checked)}
+            />
+            <span>
+              <span className="block text-[14px] font-semibold text-console-text">
+                People can apply themselves
+              </span>
+              <span className="block text-[12px] leading-4 text-console-muted">
+                Anyone applies in the app, guests from other regions too. Their province coordinator
+                confirms them, or the registration department for a guest. An application holds a
+                place, and is paid for once it is confirmed.
+              </span>
+            </span>
+          </label>
           {form.group_registration_enabled && !form.is_free && (
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <Field label="Group price from" hint="People in a group. Optional.">
@@ -619,6 +647,18 @@ export const EventEditor = ({
                 accept="image/*"
                 onChange={(e) => setCoverImage(e.target.files?.[0] ?? null)}
                 className="mt-1 block w-full text-[12px] text-console-body file:mr-3 file:rounded-console-sm file:border-0 file:bg-console-action-light file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-console-action"
+              />
+            </Field>
+
+            <Field
+              label="Theme"
+              hint="For example “Transfiguration”. Printed in gold on the “I will be attending” posters teens share. Leave it empty to show the title."
+            >
+              <input
+                value={form.theme}
+                onChange={(e) => set('theme', e.target.value)}
+                className={inputCls}
+                maxLength={120}
               />
             </Field>
 

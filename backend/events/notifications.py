@@ -67,10 +67,20 @@ def notify_registration_received(registration):
         return None
 
     event = registration.event
+    title = 'Registration received'
     if registration.status == registration.Status.WAITLISTED:
         # No place yet, so nothing is held and there is nothing to pay for.
         body = (f'{event.title} is full, so you are on the waitlist. '
                 f'We will tell you if a place opens up.')
+    elif registration.awaiting_approval:
+        title = 'Application sent'
+        who = ('The registration team' if registration.is_guest or registration.node_id is None
+               else 'Your coordinator')
+        body = (f'Your application for {event.title} is in, and your place is held. '
+                f'{who} will confirm it.')
+        if not registration.is_paid:
+            body += ' You can pay once it is confirmed.'
+        body += ' Make your "I\'m coming" card from your ticket and share it.'
     elif registration.is_paid:
         body = f'You are registered for {event.title}.'
     else:
@@ -91,7 +101,7 @@ def notify_registration_received(registration):
     return send(
         registration.user,
         NotificationType.TRANSACTIONAL,
-        'Registration received',
+        title,
         body,
         deep_link=_ticket_link(registration),
         data={**_base_data(registration), 'payment_status': registration.payment_status},
@@ -118,6 +128,159 @@ def notify_registration_confirmed(registration):
         # Called from a request: the teen, or the door, must not wait on it.
         defer_push=True,
     )
+
+
+def notify_application_approved(registration):
+    """
+    An application was confirmed and the place still has to be paid for. (A
+    free one is confirmed outright, and gets `notify_registration_confirmed`.)
+    """
+    if registration.user_id is None:
+        return None
+
+    event = registration.event
+    if registration.status == registration.Status.WAITLISTED:
+        # Confirmed who they are, but the event is full: no place yet, and
+        # nothing to pay for until one opens.
+        return send(
+            registration.user,
+            NotificationType.TRANSACTIONAL,
+            'Your application is confirmed',
+            f'{event.title} is full, so you are on the waiting list. We will tell you '
+            f'if a place opens up.',
+            deep_link=_ticket_link(registration),
+            data={**_base_data(registration), 'approval_status': registration.approval_status},
+            dedupe_key=f'event:application_approved:{registration.id}',
+            defer_push=True,
+        )
+
+    from payments.registrations import pay_by
+    # Only a deadline that is enforced: a bank transfer has none.
+    deadline = pay_by(registration)
+    within = ''
+    if deadline is not None:
+        from common.dates import app_timezone
+        local = deadline.astimezone(app_timezone())
+        within = f' by {local:%A} {local.day} {local:%B} at {local:%H:%M}'
+    if event.pays_manually:
+        how = 'Pay by bank transfer and upload the receipt from your ticket'
+    else:
+        how = 'Pay from your ticket'
+    return send(
+        registration.user,
+        NotificationType.TRANSACTIONAL,
+        'Your application is confirmed',
+        f'You can come to {event.title}. {how}{within} to keep your place.',
+        deep_link=_ticket_link(registration),
+        data={**_base_data(registration), 'approval_status': registration.approval_status},
+        dedupe_key=f'event:application_approved:{registration.id}',
+        defer_push=True,
+    )
+
+
+def notify_application_declined(registration, reason=''):
+    """An application was turned down; its place is given back."""
+    if registration.user_id is None:
+        return None
+
+    body = f'Your application for {registration.event.title} was not accepted.'
+    if reason:
+        body += f' {reason.strip().rstrip(".")}.'
+    body += ' Speak to your coordinator if you think this is a mistake.'
+    return send(
+        registration.user,
+        NotificationType.EVENT,
+        'About your application',
+        body,
+        deep_link=_ticket_link(registration),
+        data={**_base_data(registration), 'approval_status': registration.approval_status},
+        dedupe_key=f'event:application_declined:{registration.id}',
+        defer_push=True,
+    )
+
+
+def application_deciders(registration):
+    """
+    Who to tell that an application is waiting: whoever holds
+    `registrations.approve` closest to the person.
+
+    For someone from a province, their province coordinators (or, if the
+    province has none, whoever is next up). For a guest, whose application
+    belongs to the event, those who hold it where the event is held: the
+    registration department and the regional coordinator. Not everyone up the
+    tree, so a regional office is not woken by every application in every
+    province.
+    """
+    from django.db.models import Q as _Q
+    from django.utils import timezone as _tz
+    from identity.models import RoleAssignment
+    from identity.permissions_registry import Perm
+
+    from hierarchy.models import HierarchyNode
+
+    node = registration.node or registration.event.scope_node
+    if node is None:
+        # An event no area owns: those who see it whole are the holders at the
+        # national office, or failing that at a region (as sees_whole_event).
+        chain = [
+            HierarchyNode.objects.filter(node_type=kind)
+            for kind in ('national', 'region')
+        ]
+    else:
+        chain = [node, *reversed(list(node.get_ancestors()))]
+    today = _tz.localdate()
+    for level in chain:
+        where = {'node__in': level} if node is None else {'node': level}
+        holders = (
+            RoleAssignment.objects.filter(
+                **where, is_active=True, start_date__lte=today,
+                role__role_permissions__permission__code=Perm.REGISTRATIONS_APPROVE,
+                user__is_active=True,
+            )
+            .filter(_Q(end_date__isnull=True) | _Q(end_date__gte=today))
+            .exclude(user_id=registration.user_id)
+            .select_related('user')
+        )
+        users = {a.user_id: a.user for a in holders}
+        if users:
+            return list(users.values())
+    return []
+
+
+def notify_application_waiting(registration):
+    """
+    Tell the people who confirm it that an application has come in, with a
+    link straight to the event on the registration desk.
+    """
+    if not registration.awaiting_approval:
+        return []
+    event = registration.event
+    if registration.is_guest:
+        where = f'a guest from {registration.guest_church}' if registration.guest_church \
+            else 'a guest'
+    else:
+        where = registration.get_attendee_province_display() or 'your province'
+    body = (f'{registration.attendee_name} ({where}) has applied to come to {event.title}. '
+            f'Open the registration desk to confirm them.')
+    sent = []
+    try:
+        deciders = application_deciders(registration)
+    except Exception:
+        # A notification failure must never break a registration.
+        logger.exception('Could not find who confirms %s', registration.registration_id)
+        return sent
+    for user in deciders:
+        sent.append(send(
+            user,
+            NotificationType.EVENT,
+            'New application',
+            body,
+            deep_link=f'/console/desk/{event.id}',
+            data={**_base_data(registration), 'kind': 'application_waiting'},
+            dedupe_key=f'event:application_waiting:{registration.id}',
+            defer_push=True,
+        ))
+    return sent
 
 
 def notify_payment_received(registration, place_gone=False):

@@ -49,6 +49,10 @@ import type {
   Paginated,
   ProgressSummary,
   TodayResponse,
+  DeskEvent,
+  DeskEventDetail,
+  DeskFilter,
+  DeskRegistration,
 } from './types';
 
 /**
@@ -104,6 +108,10 @@ export const keys = {
   classRoster: ['console', 'class'] as const,
   classMember: (id: string) => ['console', 'class', id] as const,
   checkInToday: ['console', 'check-in', 'today'] as const,
+  deskEvents: ['console', 'desk', 'events'] as const,
+  deskEvent: (id: string) => ['console', 'desk', 'event', id] as const,
+  deskPeople: (event: string, show: string, search: string) =>
+    ['console', 'desk', 'people', event, show, search] as const,
   checkInSearch: (event: string, text: string) =>
     ['console', 'check-in', 'search', event, text] as const,
 };
@@ -413,6 +421,7 @@ export function useComingCard() {
         return api.post<ComingCard>(path, choices);
       }
       const body = new FormData();
+      body.append('design', choices.design);
       body.append('phrase', choices.phrase);
       body.append('theme', choices.theme);
       body.append('shape', choices.shape);
@@ -935,6 +944,80 @@ export function useIdentity(enabled = true) {
  * notes both require capability checks, because roles are assigned per scope
  * and a role name tells you nothing about what it can do here.
  */
+// ─── The registration desk ─────────────────────────────────────────────────
+
+/** Upcoming events with anyone in them this person may see at the desk. */
+export function useDeskEvents(enabled = true) {
+  return useQuery({
+    queryKey: keys.deskEvents,
+    queryFn: () => api.get<DeskEvent[]>('/events/desk/events/'),
+    enabled,
+    staleTime: STALE.inbox,
+    retry: retryTransient,
+  });
+}
+
+export function useDeskEvent(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.deskEvent(id ?? ''),
+    queryFn: () => api.get<DeskEventDetail>('/events/desk/events/' + id + '/'),
+    enabled: !!id,
+    staleTime: STALE.inbox,
+    retry: retryTransient,
+  });
+}
+
+/** The people for one event. A camp is a few hundred: fetched whole, ten pages at most. */
+export function useDeskPeople(event: string | undefined, show: DeskFilter, search: string) {
+  return useQuery({
+    queryKey: keys.deskPeople(event ?? '', show, search),
+    queryFn: () => {
+      const params = new URLSearchParams({ event: event ?? '' });
+      if (show) params.set('show', show);
+      if (search.trim()) params.set('search', search.trim());
+      // 200 a page (the server's most), and every page: a camp can be large,
+      // and a list that stops part way looks complete when it is not.
+      params.set('page_size', '200');
+      return fetchAllPages<DeskRegistration>('/events/desk/registrations/?' + params, {}, 100);
+    },
+    enabled: !!event,
+    staleTime: STALE.inbox,
+    retry: retryTransient,
+  });
+}
+
+/** Confirm or decline an application. Refreshes the desk's numbers and lists. */
+export function useDecideApplication() {
+  const qc = useQueryClient();
+  return useMutation({
+    /**
+     * `approve` confirms the application; `cash` also records money paid at
+     * the venue; `checkin` lets them in. Confirming never checks anyone in.
+     */
+    mutationFn: ({
+      id,
+      decision,
+      reason,
+      amount,
+    }: {
+      id: string;
+      decision: 'approve' | 'decline' | 'cash' | 'checkin';
+      reason?: string;
+      amount?: string;
+    }) => {
+      const path = '/events/desk/registrations/' + id + '/';
+      if (decision === 'decline') return api.post<DeskRegistration>(path + 'decline/', { reason: reason ?? '' });
+      if (decision === 'checkin') return api.post<DeskRegistration>(path + 'checkin/', {});
+      if (decision === 'cash')
+        return api.post<DeskRegistration>(path + 'approve/', { paid_cash: true, ...(amount ? { amount } : {}) });
+      return api.post<DeskRegistration>(path + 'approve/', {});
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['console', 'desk'] });
+    },
+  });
+}
+
 export function useCan(permission: string, enabled = true): boolean {
   const identity = useIdentity(enabled);
   if (!identity.data) return false;

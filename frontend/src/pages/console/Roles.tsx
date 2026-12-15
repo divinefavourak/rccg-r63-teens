@@ -63,6 +63,7 @@ const DOMAINS: { label: string; permissions: Permission[] }[] = [
     label: 'Events',
     permissions: ['events.view', 'events.manage', 'events.checkin'],
   },
+  { label: 'Registration desk', permissions: ['registrations.view', 'registrations.approve'] },
   { label: 'Money', permissions: ['payments.view', 'payments.reconcile', 'payments.manage'] },
 ];
 

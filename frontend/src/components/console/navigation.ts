@@ -129,6 +129,15 @@ export const NAV_ITEMS: NavItem[] = [
           : false,
   },
   {
+    id: 'registrations',
+    label: 'Registration desk',
+    icon: 'ClipboardList',
+    // Who registered or applied, the totals, and confirming applications. The
+    // registration department's whole job, and a coordinator's for their
+    // own people. Read-only for whoever sees the lists but confirms nothing.
+    access: readWrite('registrations.view', 'registrations.approve'),
+  },
+  {
     id: 'payments',
     label: 'Payments',
     icon: 'Receipt',

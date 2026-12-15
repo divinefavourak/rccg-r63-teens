@@ -64,6 +64,7 @@ type Outcome =
   | 'not_found'
   | 'wrong_event'
   | 'not_paid'
+  | 'not_approved'
   | 'cancelled'
   | 'waitlisted';
 
@@ -85,6 +86,11 @@ const OUTCOMES: Record<Outcome, { kind: Notice['kind']; say: (name: string) => s
     kind: 'caution',
     say: (n) =>
       `${n} has not paid. An event manager has to mark the payment before they can come in.`,
+  },
+  not_approved: {
+    kind: 'caution',
+    say: (n) =>
+      `${n} applied, but nobody has confirmed the application yet. Send them to the registration desk to be confirmed first.`,
   },
   waitlisted: {
     kind: 'caution',

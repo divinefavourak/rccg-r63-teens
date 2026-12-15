@@ -38,6 +38,8 @@ ALREADY_CHECKED_IN = 'already_checked_in'
 NOT_FOUND = 'not_found'
 WRONG_EVENT = 'wrong_event'
 NOT_PAID = 'not_paid'
+# An application nobody has confirmed yet: confirm it first, then check in.
+NOT_APPROVED = 'not_approved'
 CANCELLED = 'cancelled'
 WAITLISTED = 'waitlisted'
 
@@ -58,7 +60,9 @@ def checkable_events(user):
     helping at one of their parishes).
     """
     published = Event.objects.filter(status=Event.Status.PUBLISHED)
-    reaches_me = scoping.visible_to(published, user).values('pk')
+    # Not the "anyone may find an event taking applications" rule: being
+    # able to apply to a camp is not being able to run its door.
+    reaches_me = scoping.visible_to(published, user, open_applications=False).values('pk')
     under_me = scope_queryset(
         published, user, Perm.EVENTS_CHECKIN, node_field='scope_node').values('pk')
     return published.filter(Q(pk__in=reaches_me) | Q(pk__in=under_me))
@@ -110,6 +114,8 @@ def attendee(registration):
         'photo': _photo(registration),
         'status': registration.status,
         'payment_status': registration.payment_status,
+        'approval_status': registration.approval_status,
+        'is_guest': registration.is_guest,
         # Shown on the check-in success screen, so the volunteer can point.
         'bed': _bed_code(registration),
     }
@@ -172,6 +178,11 @@ def scan(event, code, user, method='qr_scan', notes=''):
 
         if registration.status == Status.WAITLISTED:
             return _result(WAITLISTED, registration)
+
+        if registration.awaiting_approval:
+            return _result(NOT_APPROVED, registration,
+                           is_guest=registration.is_guest,
+                           amount_due=None if event.is_free else registration.amount_due)
 
         if not event.is_free and not registration.is_paid:
             return _result(NOT_PAID, registration, amount_due=registration.amount_due)
