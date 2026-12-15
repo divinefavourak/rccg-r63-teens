@@ -443,7 +443,11 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ['update', 'partial_update', 'destroy']:
             return [permissions.IsAuthenticated(), HasPermission(Perm.EVENTS_MANAGE)()]
-        return [permissions.IsAuthenticated()]
+        # Everything else uses the action's own `permission_classes` (the
+        # class default, IsAuthenticated, when it declares none). Returning
+        # IsAuthenticated here used to let an owner call manager-only actions
+        # such as update_status or check_in on their own registration.
+        return super().get_permissions()
 
     def perform_create(self, serializer):
         registration = serializer.save()

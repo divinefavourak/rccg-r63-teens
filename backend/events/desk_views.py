@@ -260,7 +260,9 @@ def _amount(value):
     except (InvalidOperation, ValueError):
         raise applications.ApplicationError('Enter the amount they paid, in naira.')
     # Not a number, infinite, negative or more than the field can hold.
-    if not amount.is_finite() or amount <= 0 or amount >= Decimal('100000000'):
+    # Kobo at most: no rounding, so what is saved is what was typed.
+    if (not amount.is_finite() or amount <= 0 or amount >= Decimal('100000000')
+            or amount != amount.quantize(Decimal('0.01'))):
         raise applications.ApplicationError('Enter the amount they paid, in naira.')
     return amount.quantize(Decimal('0.01'))
 

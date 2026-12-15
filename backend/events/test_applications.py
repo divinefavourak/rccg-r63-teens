@@ -337,7 +337,7 @@ class CashAtTheVenueTests(ApplicationTestCase):
 
     def test_a_nonsense_amount_is_refused(self):
         registration = self.apply_as_guest()
-        for amount in ('Infinity', 'NaN', '-5000', 'abc', '0'):
+        for amount in ('Infinity', 'NaN', '-5000', 'abc', '0', '99999999.995', '5000.001'):
             response = self.take_cash(registration, amount=amount)
             self.assertEqual(response.status_code, 400, (amount, response.data))
         registration.refresh_from_db()
@@ -477,6 +477,23 @@ class ScopeRuleTests(ApplicationTestCase):
         self.assertIn(response.status_code, (403, 404))
         registration.refresh_from_db()
         self.assertEqual(registration.approval_status, Approval.AWAITING)
+
+    def test_a_teen_cannot_use_the_managers_actions_on_their_own_place(self):
+        registration = self.apply()
+        self.client.force_authenticate(user=self.teen)
+        base = f'/api/v1/events/registrations/{registration.id}'
+        for path, body in (
+            ('update_status/', {'status': 'confirmed'}),
+            ('update_status/', {'status': 'checked_in'}),
+            ('check_in/', {}),
+        ):
+            response = self.client.post(f'{base}/{path}', body, format='json')
+            self.assertEqual(response.status_code, 403, (path, body, response.data))
+        registration.refresh_from_db()
+        self.assertEqual(registration.approval_status, Approval.AWAITING)
+        self.assertIsNone(registration.checked_in_at)
+        # Their own ticket still opens.
+        self.assertEqual(self.client.get(f'{base}/').status_code, 200)
 
     def test_the_desk_checks_in_only_where_the_scanner_would(self):
         registration = self.apply()

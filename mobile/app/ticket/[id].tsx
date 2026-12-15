@@ -107,6 +107,18 @@ export default function TicketScreen() {
     return () => clearInterval(timer);
   }, [atTheDoor, refetch]);
 
+  // While an application waits, the answer can come while the app is in the
+  // background, and a push may not arrive. Ask again whenever the app comes
+  // back, so a confirmed application can be paid for without leaving.
+  const awaiting = ticket?.approval_status === 'awaiting';
+  useEffect(() => {
+    if (!awaiting) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refetch();
+    });
+    return () => sub.remove();
+  }, [awaiting, refetch]);
+
   // ── Paying ────────────────────────────────────────────────────────────
   // The paying itself happens on Squad's page, in the browser. This screen
   // sends the teen there, and notices when they come back. What marks the
