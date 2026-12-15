@@ -3,7 +3,7 @@ URL routing for the events app.
 """
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from . import checkin_views, share_views, views
+from . import checkin_views, desk_views, share_views, views
 
 router = DefaultRouter()
 router.register(r'events', views.EventViewSet, basename='event')
@@ -18,6 +18,18 @@ urlpatterns = [
     path('checkin/today/', checkin_views.CheckInTodayView.as_view(), name='checkin-today'),
     path('checkin/scan/', checkin_views.CheckInScanView.as_view(), name='checkin-scan'),
     path('checkin/search/', checkin_views.CheckInSearchView.as_view(), name='checkin-search'),
+    # The registration desk (`desk_views.py`): who registered or applied, the
+    # totals, and confirming applications. `registrations.view` and up.
+    path('desk/events/', desk_views.DeskEventsView.as_view(), name='desk-events'),
+    path('desk/events/<uuid:pk>/', desk_views.DeskEventView.as_view(), name='desk-event'),
+    path('desk/registrations/', desk_views.DeskRegistrationsView.as_view(),
+         name='desk-registrations'),
+    path('desk/registrations/export/', desk_views.DeskExportView.as_view(),
+         name='desk-export'),
+    path('desk/registrations/<uuid:pk>/approve/', desk_views.ApproveApplicationView.as_view(),
+         name='desk-approve'),
+    path('desk/registrations/<uuid:pk>/decline/', desk_views.DeclineApplicationView.as_view(),
+         name='desk-decline'),
     # Before the router, whose `registrations/<pk>/` would take it.
     path('registrations/claim/', views.ClaimSeatView.as_view(), name='registration-claim'),
     # A shared event: the page a link in a WhatsApp status opens, and the

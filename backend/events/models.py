@@ -125,6 +125,11 @@ class Event(UUIDMixin, TimestampMixin, PublishableMixin, ViewableMixin):
     # Only coordinators register: a teen cannot register themself, and claims
     # the seat their coordinator paid for with its code. Implies the above.
     group_registration_only = models.BooleanField(default=False)
+    # People apply for themselves, and a coordinator for their province (or the
+    # registration department, for a guest) confirms them: `applications.py`.
+    # Works beside group registration: with both on, a coordinator can still
+    # register a group, and a teen who has no code applies instead of waiting.
+    applications_enabled = models.BooleanField(default=False)
 
     # Eligibility
     #
@@ -287,6 +292,18 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         REFUNDED = 'refunded', 'Refunded'
         FAILED = 'failed', 'Failed'
 
+    class Approval(models.TextChoices):
+        # A registration nobody needs to confirm: the event takes people
+        # straight in, or a leader registered them.
+        NOT_NEEDED = 'not_needed', 'Not needed'
+        AWAITING = 'awaiting', 'Waiting for a coordinator'
+        APPROVED = 'approved', 'Confirmed by a coordinator'
+        DECLINED = 'declined', 'Declined'
+
+    # Someone from outside the region: another region, or another church.
+    GUEST_PROVINCE = 'guest'
+    PROVINCE_CHOICES = [*Province.choices, (GUEST_PROVINCE, 'Guest (outside the region)')]
+
     class RegistrationType(models.TextChoices):
         SELF = 'self', 'Self Registration'
         COORDINATOR = 'coordinator', 'Coordinator Registration'
@@ -345,11 +362,15 @@ class EventRegistration(UUIDMixin, TimestampMixin):
     attending_as_leader = models.BooleanField(default=False)
 
     # Church hierarchy
-    attendee_province = models.CharField(max_length=100, choices=Province.choices)
+    attendee_province = models.CharField(max_length=100, choices=PROVINCE_CHOICES)
     attendee_zone = models.CharField(max_length=100, blank=True)
     attendee_area = models.CharField(max_length=100, blank=True)
     attendee_parish = models.CharField(max_length=255)
     attendee_department = models.CharField(max_length=255, blank=True)
+    # A guest belongs to no province here. Their application goes to the
+    # registration department, and `guest_church` says where they are from.
+    is_guest = models.BooleanField(default=False)
+    guest_church = models.CharField(max_length=255, blank=True)
 
     # =====================
     # Guardian Information
@@ -395,6 +416,11 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         choices=RegistrationType.choices,
         default=RegistrationType.SELF
     )
+    # An application waits here for a coordinator, or the registration
+    # department, to confirm it (`applications.py`). It holds its place
+    # meanwhile, and it cannot be paid for until it is confirmed.
+    approval_status = models.CharField(
+        max_length=20, choices=Approval.choices, default=Approval.NOT_NEEDED)
 
     # =====================
     # Payment Details
@@ -520,6 +546,7 @@ class EventRegistration(UUIDMixin, TimestampMixin):
             # Matches the default ordering above; this is the widest table in the
             # project, so an unindexed sort over it is the most expensive one.
             models.Index(fields=['-created_at'], name='evreg_created_desc_idx'),
+            models.Index(fields=['event', 'approval_status'], name='evreg_event_approval_idx'),
         ]
 
     @property
@@ -637,13 +664,23 @@ class EventRegistration(UUIDMixin, TimestampMixin):
             bedspaces.sync(self)
             return old_status
 
+    @property
+    def awaiting_approval(self):
+        return self.approval_status == self.Approval.AWAITING
+
+    def _settles_application(self):
+        """Confirming or checking in an application also confirms the application."""
+        if self.awaiting_approval:
+            return {'approval_status': self.Approval.APPROVED}
+        return {}
+
     def set_status(self, new_status):
         """Move to any status. Returns the previous status, or None if unchanged."""
         return self._move_to(new_status)
 
     def confirm(self, user=None):
         """Confirm the registration. Returns the previous status, or None if already confirmed."""
-        changes = {'approved_at': timezone.now()}
+        changes = {'approved_at': timezone.now(), **self._settles_application()}
         if user:
             changes['approved_by'] = user
         return self._move_to(self.Status.CONFIRMED, **changes)
@@ -661,6 +698,8 @@ class EventRegistration(UUIDMixin, TimestampMixin):
             'checked_in_at': timezone.now(),
             'check_in_method': method,
             'check_in_notes': notes,
+            # Seen at the door: an application nobody had got to is confirmed.
+            **self._settles_application(),
         }
         if user:
             changes['checked_in_by'] = user

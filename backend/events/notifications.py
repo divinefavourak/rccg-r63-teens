@@ -67,10 +67,20 @@ def notify_registration_received(registration):
         return None
 
     event = registration.event
+    title = 'Registration received'
     if registration.status == registration.Status.WAITLISTED:
         # No place yet, so nothing is held and there is nothing to pay for.
         body = (f'{event.title} is full, so you are on the waitlist. '
                 f'We will tell you if a place opens up.')
+    elif registration.awaiting_approval:
+        title = 'Application sent'
+        who = ('The registration team' if registration.is_guest or registration.node_id is None
+               else 'Your coordinator')
+        body = (f'Your application for {event.title} is in, and your place is held. '
+                f'{who} will confirm it.')
+        if not registration.is_paid:
+            body += ' You can pay once it is confirmed.'
+        body += ' Make your "I\'m coming" card from your ticket and share it.'
     elif registration.is_paid:
         body = f'You are registered for {event.title}.'
     else:
@@ -91,7 +101,7 @@ def notify_registration_received(registration):
     return send(
         registration.user,
         NotificationType.TRANSACTIONAL,
-        'Registration received',
+        title,
         body,
         deep_link=_ticket_link(registration),
         data={**_base_data(registration), 'payment_status': registration.payment_status},
@@ -116,6 +126,54 @@ def notify_registration_confirmed(registration):
         data=_base_data(registration),
         dedupe_key=f'event:registration_confirmed:{registration.id}',
         # Called from a request: the teen, or the door, must not wait on it.
+        defer_push=True,
+    )
+
+
+def notify_application_approved(registration):
+    """
+    An application was confirmed and the place still has to be paid for. (A
+    free one is confirmed outright, and gets `notify_registration_confirmed`.)
+    """
+    if registration.user_id is None:
+        return None
+
+    from payments.registrations import hold_hours
+    hours = hold_hours()
+    within = f' within {hours} hour{"" if hours == 1 else "s"}' if hours else ''
+    if registration.event.pays_manually:
+        how = 'Pay by bank transfer and upload the receipt from your ticket'
+    else:
+        how = 'Pay from your ticket'
+    return send(
+        registration.user,
+        NotificationType.TRANSACTIONAL,
+        'Your application is confirmed',
+        f'You can come to {registration.event.title}. {how}{within} to keep your place.',
+        deep_link=_ticket_link(registration),
+        data={**_base_data(registration), 'approval_status': registration.approval_status},
+        dedupe_key=f'event:application_approved:{registration.id}',
+        defer_push=True,
+    )
+
+
+def notify_application_declined(registration, reason=''):
+    """An application was turned down; its place is given back."""
+    if registration.user_id is None:
+        return None
+
+    body = f'Your application for {registration.event.title} was not accepted.'
+    if reason:
+        body += f' {reason.strip().rstrip(".")}.'
+    body += ' Speak to your coordinator if you think this is a mistake.'
+    return send(
+        registration.user,
+        NotificationType.EVENT,
+        'About your application',
+        body,
+        deep_link=_ticket_link(registration),
+        data={**_base_data(registration), 'approval_status': registration.approval_status},
+        dedupe_key=f'event:application_declined:{registration.id}',
         defer_push=True,
     )
 

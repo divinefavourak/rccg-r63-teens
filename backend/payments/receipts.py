@@ -220,6 +220,9 @@ def submit_refusal(target):
             return 'This registration is already paid for.'
         if target.status == EventRegistration.Status.CANCELLED:
             return 'This registration was cancelled.'
+        if target.awaiting_approval:
+            return ('Your application has not been confirmed yet. '
+                    'Send the receipt once it is.')
     if _outstanding(target) <= 0:
         return 'Nothing is outstanding.'
     return None

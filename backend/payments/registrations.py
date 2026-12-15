@@ -24,7 +24,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.core import signing
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from django.utils.crypto import get_random_string
 
@@ -90,6 +90,9 @@ def refusal(registration):
         return 'This registration has already been paid for.'
     if registration.batch_id:
         return 'This seat is paid for with its group, by the coordinator who registered it.'
+    if registration.awaiting_approval:
+        # Nobody pays for a place that might be turned down.
+        return 'Your application has not been confirmed yet. You can pay once it is.'
     if event.pays_manually:
         return 'This event is paid for by bank transfer. Upload the receipt instead.'
     if registration.payment_status == PaymentStatus.REFUNDED:
@@ -119,7 +122,19 @@ def pay_by(registration):
         return None
     if registration.payment_status not in _UNPAID or registration.event.is_free:
         return None
-    return registration.created_at + timedelta(hours=hours)
+    if registration.awaiting_approval:
+        return None
+    return held_since(registration) + timedelta(hours=hours)
+
+
+def held_since(registration):
+    """
+    When the clock on an unpaid place started: when it was made, or for an
+    application, when it was confirmed, since it could not be paid before.
+    """
+    if registration.approval_status == EventRegistration.Approval.APPROVED and registration.approved_at:
+        return registration.approved_at
+    return registration.created_at
 
 
 # ── The link a parent pays from ──────────────────────────────────────────────
@@ -439,7 +454,16 @@ def expire_unpaid(now=None):
             payment_status__in=_UNPAID,
             event__is_free=False,
             amount_due__gt=0,
-            created_at__lt=now - timedelta(hours=hours),
+        )
+        # An application cannot be paid for until it is confirmed, so its
+        # clock starts then, and one still waiting is never released.
+        .filter(
+            Q(approval_status=EventRegistration.Approval.NOT_NEEDED,
+              created_at__lt=now - timedelta(hours=hours))
+            | Q(approval_status=EventRegistration.Approval.APPROVED,
+                approved_at__lt=now - timedelta(hours=hours))
+        )
+        .filter(
             # A group's seats wait for its coordinator's payment, and a transfer
             # waits for someone to check the receipt: neither is the gateway
             # checkout this hold is for.

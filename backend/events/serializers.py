@@ -76,6 +76,7 @@ class EventListSerializer(serializers.ModelSerializer):
             'payment_method',
             'group_registration_enabled',
             'group_registration_only',
+            'applications_enabled',
             'status',
             'share_url',
         ]
@@ -157,6 +158,7 @@ class EventDetailSerializer(serializers.ModelSerializer):
             'payment_instructions',
             'group_registration_enabled',
             'group_registration_only',
+            'applications_enabled',
 
             # Eligibility
             'scope_node',
@@ -244,6 +246,7 @@ class EventCreateUpdateSerializer(serializers.ModelSerializer):
             'payment_instructions',
             'group_registration_enabled',
             'group_registration_only',
+            'applications_enabled',
             'scope_node',
             'target_age_groups',
             'min_age',
@@ -330,6 +333,7 @@ class EventRegistrationListSerializer(serializers.ModelSerializer):
     bed = serializers.SerializerMethodField()
     batch_reference = serializers.CharField(
         source='batch.reference', read_only=True, default=None)
+    node_name = serializers.CharField(source='node.name', read_only=True, default=None)
 
     def get_bed(self, obj):
         return _bed_payload(obj)
@@ -341,6 +345,13 @@ class EventRegistrationListSerializer(serializers.ModelSerializer):
             'registration_id',
             'event',
             'event_title',
+            'approval_status',
+            'is_guest',
+            'guest_church',
+            'node_name',
+            'registration_type',
+            'attendee_age',
+            'guardian_phone',
             'attendee_name',
             'attendee_email',
             'attendee_phone',
@@ -370,6 +381,7 @@ class EventRegistrationDetailSerializer(serializers.ModelSerializer):
     is_confirmed = serializers.BooleanField(read_only=True)
     is_paid = serializers.BooleanField(read_only=True)
     is_checked_in = serializers.BooleanField(read_only=True)
+    awaiting_approval = serializers.BooleanField(read_only=True)
     # Whether to offer Pay, by when, and what goes in the link for a parent.
     # Decided by `payments/registrations.py`, so the phone never works out for
     # itself what can be paid for.
@@ -454,6 +466,10 @@ class EventRegistrationDetailSerializer(serializers.ModelSerializer):
             'status',
             'payment_status',
             'registration_type',
+            'approval_status',
+            'awaiting_approval',
+            'is_guest',
+            'guest_church',
             'is_confirmed',
             'is_paid',
             'is_checked_in',
@@ -513,6 +529,9 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
             'attendee_area',
             'attendee_parish',
             'attendee_department',
+            # From another region or church: no province here (`applications.py`).
+            'is_guest',
+            'guest_church',
 
             # Guardian
             'guardian_name',
@@ -540,6 +559,8 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
             # Blank on the model only so a group's seats can exist before
             # anyone claims them. A teen registering themself still gives it.
             'attendee_age': {'required': True, 'allow_null': False},
+            # A guest has none; everyone else still must (`validate`).
+            'attendee_province': {'required': False},
         }
 
     ALREADY_REGISTERED = (
@@ -569,13 +590,37 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
     def validate(self, data):
         event = data.get('event')
 
+        # A guest has no province here. Said once, on the server, so every
+        # client gets the same row whatever it sent for the province.
+        if data.get('is_guest'):
+            data['attendee_province'] = EventRegistration.GUEST_PROVINCE
+            church = (data.get('guest_church') or '').strip()
+            if not church:
+                raise serializers.ValidationError({
+                    'guest_church': 'Say which church and region you are coming from.'})
+            data['guest_church'] = church[:255]
+        else:
+            data['guest_church'] = ''
+            if not data.get('attendee_province'):
+                raise serializers.ValidationError({
+                    'attendee_province': 'Choose your province, or say you are a guest.'})
+            if data.get('attendee_province') == EventRegistration.GUEST_PROVINCE:
+                data['is_guest'] = True
+                if not (data.get('attendee_parish') or '').strip():
+                    raise serializers.ValidationError({
+                        'guest_church': 'Say which church and region you are coming from.'})
+                data['guest_church'] = data['attendee_parish'][:255]
+
         email = data.get('attendee_email')
         if email and EventRegistration.objects.filter(
             event=event, attendee_email__iexact=email,
         ).exists():
             raise serializers.ValidationError({'attendee_email': self.ALREADY_REGISTERED})
 
-        if event.group_registration_only and not self._registers_for_others(event):
+        # With applications on, anyone may apply, coordinators-only or not:
+        # the application waits for a coordinator instead of the person.
+        if (event.group_registration_only and not event.applications_enabled
+                and not self._registers_for_others(event)):
             raise serializers.ValidationError({'event': self.COORDINATORS_ONLY})
 
         # Check if event is open for registration
@@ -655,9 +700,23 @@ class EventRegistrationCreateSerializer(serializers.ModelSerializer):
             if owner is not None and hasattr(owner, 'teen_profile'):
                 validated_data['profile'] = owner.teen_profile
             # Where the attendee belongs, so the people who reconcile that part
-            # of the church see what was paid for them.
+            # of the church see what was paid for them, and the coordinator
+            # there confirms their application. Someone the app has not placed
+            # is placed by the province they chose; a guest by nobody, so the
+            # registration department decides.
+            from . import applications
             from .scoping import user_node
-            validated_data['node'] = user_node(owner)
+            node = user_node(owner)
+            if node is None and not validated_data.get('is_guest'):
+                node = applications.province_node(validated_data.get('attendee_province'))
+            validated_data['node'] = node
+
+            # Someone registering themself for an event that takes
+            # applications is applying: it waits for a coordinator. A leader
+            # entering people at a desk is not.
+            if (event.applications_enabled
+                    and validated_data['registration_type'] == EventRegistration.RegistrationType.SELF):
+                validated_data['approval_status'] = EventRegistration.Approval.AWAITING
 
         # Never taken on the client's word alone: only someone who holds a
         # leader role can come as a leader, whatever the form sent.
