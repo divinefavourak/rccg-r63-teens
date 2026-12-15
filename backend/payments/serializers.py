@@ -172,7 +172,11 @@ class LedgerPaymentSerializer(serializers.ModelSerializer):
     receipt = serializers.SerializerMethodField()
 
     def get_kind(self, obj):
-        return 'manual' if obj.channel == 'manual_transfer' else 'online'
+        if obj.channel == 'manual_transfer':
+            return 'manual'
+        if obj.channel == 'cash':
+            return 'cash'
+        return 'online'
 
     def get_for_reference(self, obj):
         if obj.batch_id:

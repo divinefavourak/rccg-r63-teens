@@ -195,14 +195,21 @@ export const Registrations = () => {
       setDeclining(null);
       setPaying(null);
       setReason('');
-      // The row just decided may have been the last on its page: go back one
-      // rather than ask for a page that no longer exists.
-      if (page > 1 && rows.length === 1 && (action === 'approve' || action === 'decline')) {
-        setPage(page - 1);
-        queryClient.invalidateQueries({ queryKey: ['desk'] });
-      } else {
-        refresh();
+      // Whether the row leaves this list depends on the filter, so ask the
+      // server: if this page no longer exists, go back one rather than show
+      // an error for a page that has emptied.
+      if (page > 1) {
+        const status = await api
+          .get('/events/desk/registrations/', { params })
+          .then(() => 200)
+          .catch((e: { response?: { status?: number } }) => e.response?.status ?? 0);
+        if (status === 404) {
+          setPage(page - 1);
+          queryClient.invalidateQueries({ queryKey: ['desk'] });
+          return;
+        }
       }
+      refresh();
     } catch (error) {
       setFailure(errorText(error));
     } finally {

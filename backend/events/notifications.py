@@ -216,15 +216,24 @@ def application_deciders(registration):
     from identity.models import RoleAssignment
     from identity.permissions_registry import Perm
 
+    from hierarchy.models import HierarchyNode
+
     node = registration.node or registration.event.scope_node
     if node is None:
-        return []
-    chain = [node, *reversed(list(node.get_ancestors()))]
+        # An event no area owns: those who see it whole are the holders at the
+        # national office, or failing that at a region (as sees_whole_event).
+        chain = [
+            HierarchyNode.objects.filter(node_type=kind)
+            for kind in ('national', 'region')
+        ]
+    else:
+        chain = [node, *reversed(list(node.get_ancestors()))]
     today = _tz.localdate()
     for level in chain:
+        where = {'node__in': level} if node is None else {'node': level}
         holders = (
             RoleAssignment.objects.filter(
-                node=level, is_active=True, start_date__lte=today,
+                **where, is_active=True, start_date__lte=today,
                 role__role_permissions__permission__code=Perm.REGISTRATIONS_APPROVE,
                 user__is_active=True,
             )

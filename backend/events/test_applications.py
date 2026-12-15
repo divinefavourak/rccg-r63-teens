@@ -544,6 +544,15 @@ class PushTests(ApplicationTestCase):
             applications.decline(self.desk, visitor, 'The camp is for Region 63 only')
         self.assertTrue(self.notes(self.guest, title='About your application').exists())
 
+    def test_an_event_no_area_owns_still_reaches_the_desk(self):
+        event = make_event(
+            title='Open Night', scope_node=None,
+            applications_enabled=True, group_registration_only=True,
+            group_registration_enabled=True)
+        self.apply_as_guest(event)
+        self.assertTrue(self.notes(self.desk, title='New application').exists())
+        self.assertFalse(self.notes(self.coordinator, title='New application').exists())
+
     def test_no_one_is_told_when_nothing_waits(self):
         event = make_event(title='Hangout')
         self.register(self.teen, payload('ada@example.com'), event)

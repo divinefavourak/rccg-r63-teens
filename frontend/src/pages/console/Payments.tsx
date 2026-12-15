@@ -70,7 +70,7 @@ interface LedgerRow {
   id: string;
   reference: string;
   amount: string;
-  kind: 'online' | 'manual';
+  kind: 'online' | 'manual' | 'cash';
   channel: string;
   payer_name: string;
   for_reference: string;
@@ -571,7 +571,13 @@ export const Payments = () => {
                     <Td>{dayOf(p.completed_at)}</Td>
                     <Td className="font-mono text-[13px]">{p.for_reference}</Td>
                     <Td>{p.node || '—'}</Td>
-                    <Td>{p.kind === 'manual' ? 'Bank transfer' : `Online${p.channel ? ` (${p.channel})` : ''}`}</Td>
+                    <Td>
+                      {p.kind === 'manual'
+                        ? 'Bank transfer'
+                        : p.kind === 'cash'
+                          ? 'Cash at the venue'
+                          : `Online${p.channel ? ` (${p.channel})` : ''}`}
+                    </Td>
                     <Td className="tabular-nums font-semibold">{naira(p.amount)}</Td>
                     <Td className="font-mono text-[12px] text-console-body">{p.bank_reference || p.reference}</Td>
                   </tr>
