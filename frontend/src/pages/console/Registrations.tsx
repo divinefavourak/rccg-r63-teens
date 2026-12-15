@@ -92,11 +92,16 @@ interface Person {
   amount_due: string | null;
   can_decide: boolean;
   can_take_cash: boolean;
+  // A coordinator's group seat: what the group still owes, and whether this
+  // user (the registration department) may take it in cash for every seat.
+  group_balance?: string | null;
+  can_take_group_cash?: boolean;
+  guardian_phone?: string;
   can_check_in: boolean;
 }
 
 type Show = 'awaiting' | 'coming' | 'confirmed' | 'owing' | 'checked_in' | 'guests' | 'declined' | '';
-type Action = 'approve' | 'decline' | 'cash' | 'checkin';
+type Action = 'approve' | 'decline' | 'cash' | 'group_cash' | 'checkin';
 
 /**
  * The cash amount typed in, as the server wants it ("15000" or "15000.50"),
@@ -172,6 +177,8 @@ export const Registrations = () => {
   const [declining, setDeclining] = useState<Person | null>(null);
   const [reason, setReason] = useState('');
   const [paying, setPaying] = useState<Person | null>(null);
+  // The same dialog takes one person's money or a coordinator's whole group's.
+  const [forGroup, setForGroup] = useState(false);
   const [amount, setAmount] = useState('');
   const [exporting, setExporting] = useState(false);
 
@@ -189,6 +196,7 @@ export const Registrations = () => {
     try {
       if (action === 'decline') await api.post(`${base}decline/`, { reason: why });
       else if (action === 'checkin') await api.post(`${base}checkin/`, {});
+      else if (action === 'group_cash') await api.post(`${base}group-cash/`, why ? { amount: why } : {});
       else if (action === 'cash')
         await api.post(`${base}approve/`, { paid_cash: true, ...(why ? { amount: why } : {}) });
       else await api.post(`${base}approve/`, {});
@@ -415,7 +423,9 @@ export const Registrations = () => {
                                 {p.batch_reference ? ` · group ${p.batch_reference}` : ''}
                               </span>
                             </Td>
-                            <Td className="text-[14px] tabular-nums text-console-body">{p.attendee_phone}</Td>
+                            <Td className="text-[14px] tabular-nums text-console-body">
+                              {p.attendee_phone || (p.guardian_phone ? `Parent: ${p.guardian_phone}` : '')}
+                            </Td>
                             <Td className="font-mono text-[12px] text-console-muted">{p.registration_id}</Td>
                             <Td>
                               <Badge tone={s.tone}>{s.label}</Badge>
@@ -429,10 +439,25 @@ export const Registrations = () => {
                                   onClick={() => {
                                     setAmount(p.amount_due ? String(Number(p.amount_due)) : '');
                                     setFailure(null);
+                                    setForGroup(false);
                                     setPaying(p);
                                   }}
                                 >
                                   Paid cash {naira(p.amount_due)}
+                                </Btn>
+                              )}
+                              {p.can_take_group_cash && (
+                                <Btn
+                                  variant="secondary"
+                                  disabled={busy === p.id}
+                                  onClick={() => {
+                                    setAmount(p.group_balance ? String(Number(p.group_balance)) : '');
+                                    setFailure(null);
+                                    setForGroup(true);
+                                    setPaying(p);
+                                  }}
+                                >
+                                  Group paid cash {naira(p.group_balance ?? null)}
                                 </Btn>
                               )}
                               {canCheckIn && p.can_check_in && (
@@ -485,12 +510,17 @@ export const Registrations = () => {
       )}
 
       {paying && (
-        <Modal title={`${paying.attendee_name} paid in cash`} onClose={() => setPaying(null)}>
+        <Modal
+          title={forGroup ? `Group ${paying.batch_reference} paid in cash` : `${paying.attendee_name} paid in cash`}
+          onClose={() => setPaying(null)}
+        >
           <p className="mb-3 text-[14px] leading-5 text-console-body">
-            {paying.approval_status === 'awaiting'
-              ? 'This confirms their application and records the payment. '
-              : 'This records the payment and confirms their place. '}
-            It does not check them in: do that when they come through.
+            {forGroup
+              ? 'This records the money for the coordinator’s whole group and confirms every seat in it. '
+              : paying.approval_status === 'awaiting'
+                ? 'This confirms their application and records the payment. '
+                : 'This records the payment and confirms their place. '}
+            It does not check anyone in: do that when they come through.
           </p>
           {failure && (
             <AlertBanner kind="error" className="mb-3">
@@ -521,7 +551,7 @@ export const Registrations = () => {
                   setFailure('Enter the amount they paid, in naira, for example 15000.');
                   return;
                 }
-                decide(paying, 'cash', value);
+                decide(paying, forGroup ? 'group_cash' : 'cash', value);
               }}
             >
               Record payment and confirm

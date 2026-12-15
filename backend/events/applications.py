@@ -127,6 +127,15 @@ def sees_whole_event(user, event, code=Perm.REGISTRATIONS_VIEW):
     return has_permission(user, code, event.scope_node)
 
 
+def can_take_cash(user, event):
+    """
+    May `user` take money in cash for `event` at the venue? The Registration
+    Department (or whoever else is given `registrations.cash`) where the event
+    is held, or above it. Coordinators confirm applications but do not take money.
+    """
+    return sees_whole_event(user, event, Perm.REGISTRATIONS_CASH)
+
+
 def can_decide(user, registration):
     """May `user` confirm or decline this application?"""
     if not user or not user.is_authenticated:
@@ -266,6 +275,9 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             if registration.approval_status == Approval.APPROVED:
                 return registration
             raise ApplicationError('This is not an application waiting to be confirmed.')
+        if paid_cash and not can_take_cash(user, registration.event):
+            raise ApplicationError(
+                'Only the registration department takes payment in cash at the venue.')
         if paid_cash and registration.batch_id:
             raise ApplicationError(
                 'This place is part of a coordinator’s group. Take the money against the '

@@ -397,6 +397,58 @@ def refresh(batch):
     return None
 
 
+def take_cash(user, batch, amount=None):
+    """
+    The coordinator paid for the whole group in cash at the venue. Only the
+    registration department takes money (`applications.can_take_cash`). The
+    full balance, or more, is required: a group is let in when it is paid, all
+    of it, so part of the money would mark nothing and hide what is owed.
+    Returns the batch; its seats are paid and confirmed.
+    """
+    import uuid
+
+    from payments.models import Payment
+
+    from . import applications
+
+    if not applications.can_take_cash(user, batch.event):
+        raise BatchError('Only the registration department takes payment in cash at the venue.')
+    after = None
+    with transaction.atomic():
+        batch = RegistrationBatch.objects.select_for_update().select_related('event').get(
+            pk=batch.pk)
+        if batch.status == BatchStatus.CANCELLED:
+            raise BatchError('This group was cancelled.')
+        if batch.event.is_free:
+            raise BatchError('There is nothing to pay for this event.')
+        owed = batch.balance
+        if owed <= 0 or batch.status == BatchStatus.PAID:
+            raise BatchError('This group is already paid for.')
+        received = owed if amount is None else amount
+        if received < owed:
+            raise BatchError(
+                f'The group owes ₦{owed:,.0f}. Take the full amount before marking it paid.')
+        who = user.get_full_name() or user.username
+        Payment.objects.create(
+            reference=f'CASH-{batch.reference}-{uuid.uuid4().hex[:6].upper()}',
+            amount=received,
+            currency='NGN',
+            status=Payment.Status.SUCCESS,
+            channel='cash',
+            batch=batch,
+            description=f'{batch.event.title}: cash at the venue for group {batch.reference}',
+            payer_email=batch.reply_email or '',
+            payer_name=(batch.created_by.get_full_name() if batch.created_by else '') or '',
+            completed_at=timezone.now(),
+            metadata={'received_by': str(user.pk), 'received_by_name': who},
+        )
+        after = refresh(batch)
+    if after:
+        transaction.on_commit(after)
+    batch.refresh_from_db()
+    return batch
+
+
 def _settle_seats(batch):
     latest = batch.payments.filter(status='success').order_by('-completed_at').first()
     reference = latest.reference if latest else ''

@@ -386,6 +386,128 @@ class CashAtTheVenueTests(ApplicationTestCase):
             format='json')
         self.assertEqual(response.status_code, 404)
 
+    def test_only_the_registration_department_takes_cash(self):
+        registration = self.apply()
+        regional = make_user('regional')
+        grant(regional, 'regional_coordinator', self.tree['r1'])
+        for user in (self.coordinator, regional):
+            self.client.force_authenticate(user=user)
+            listed = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+            row = next(r for r in listed.data['results'] if str(r['id']) == str(registration.id))
+            self.assertTrue(row['can_decide'], user)
+            self.assertFalse(row['can_take_cash'], user)
+            response = self.client.post(
+                f'{DESK}/registrations/{registration.id}/approve/', {'paid_cash': True},
+                format='json')
+            self.assertEqual(response.status_code, 400, (user, response.data))
+            self.assertIn('registration department', response.data['detail'])
+            registration.refresh_from_db()
+            # Refused outright: not half-confirmed without the money.
+            self.assertEqual(registration.approval_status, Approval.AWAITING)
+            self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+        # The coordinator can still confirm it; the teen then pays, or pays the desk.
+        self.client.force_authenticate(user=self.coordinator)
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/approve/')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['can_take_cash'])
+        self.client.force_authenticate(user=self.desk)
+        listed = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+        row = next(r for r in listed.data['results'] if str(r['id']) == str(registration.id))
+        self.assertTrue(row['can_take_cash'])
+        self.assertEqual(self.take_cash(registration).status_code, 200)
+
+
+class ChildrenInAGroupTests(ApplicationTestCase):
+    """
+    A coordinator registers children as a group on an event that takes
+    applications: no application to confirm, names on the seats, the group paid
+    once (in cash at the venue by the registration department), then the door.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.event.is_free = False
+        self.event.price = Decimal('7000')
+        self.event.save()
+        self.client.force_authenticate(self.coordinator)
+        response = self.client.post('/api/v1/events/batches/', {
+            'event': str(self.event.id), 'node': str(self.tree['prov'].id),
+            'male_count': 1, 'female_count': 1, 'consent_attested': True,
+            'contact_email': 'coord@example.com', 'contact_phone': '08031234567',
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.batch_id = response.data['id']
+        tickets = [seat['registration_id'] for seat in response.data['seats']]
+        response = self.client.patch(f'/api/v1/events/batches/{self.batch_id}/seats/', {'seats': [
+            {'registration_id': tickets[0], 'name': 'Tobi Ade', 'age': 9,
+             'guardian_name': 'Mrs Ade', 'guardian_phone': '08030000001'},
+            {'registration_id': tickets[1], 'name': 'Kemi Ade', 'age': 7,
+             'guardian_name': 'Mrs Ade', 'guardian_phone': '08030000001'},
+        ]}, format='json')
+        self.assertEqual(response.data['updated'], 2, response.data)
+        self.seats = list(EventRegistration.objects.filter(batch_id=self.batch_id))
+
+    def desk_rows(self, user):
+        self.client.force_authenticate(user)
+        listed = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+        return {str(r['id']): r for r in listed.data['results']}
+
+    def test_the_children_skip_the_application_queue_and_show_at_the_desk(self):
+        for seat in self.seats:
+            self.assertEqual(seat.approval_status, Approval.NOT_NEEDED)
+            self.assertEqual(seat.status, Status.PENDING)
+        for user in (self.coordinator, self.desk):
+            rows = self.desk_rows(user)
+            for seat in self.seats:
+                row = rows[str(seat.id)]
+                self.assertFalse(row['can_decide'])
+                self.assertFalse(row['can_take_cash'])
+                self.assertFalse(row['can_check_in'])
+                self.assertEqual(row['group_balance'], '14000.00')
+        self.assertFalse(self.desk_rows(self.coordinator)[str(self.seats[0].id)]['can_take_group_cash'])
+        self.assertTrue(self.desk_rows(self.desk)[str(self.seats[0].id)]['can_take_group_cash'])
+        self.assertNotIn(str(self.seats[0].id), self.desk_rows(self.other_coordinator))
+
+    def test_the_registration_department_takes_the_groups_cash(self):
+        seat = self.seats[0]
+        self.client.force_authenticate(self.desk)
+        short = self.client.post(f'{DESK}/registrations/{seat.id}/group-cash/',
+                                 {'amount': '7000'}, format='json')
+        self.assertEqual(short.status_code, 400)
+        self.assertIn('full amount', short.data['detail'])
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(f'{DESK}/registrations/{seat.id}/group-cash/')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['status'], 'paid')
+        self.assertEqual(response.data['seats'], 2)
+        self.assertTrue(response.data['registration']['can_check_in'])
+        self.assertIsNone(response.data['registration']['group_balance'])
+        for seat in self.seats:
+            seat.refresh_from_db()
+            self.assertEqual(seat.status, Status.CONFIRMED)
+            self.assertEqual(seat.payment_status, EventRegistration.PaymentStatus.PAID)
+        from payments import receipts
+        treasurer = make_user('treasurer')
+        grant(treasurer, 'regional_coordinator', self.tree['r1'])
+        self.assertEqual(receipts.summary(self.event, treasurer)['received_cash'], Decimal('14000'))
+        again = self.client.post(f'{DESK}/registrations/{seat.id}/group-cash/')
+        self.assertEqual(again.status_code, 400)
+        result = checkin.scan(self.event, self.seats[1].registration_id, self.desk)
+        self.assertEqual(result['outcome'], checkin.CHECKED_IN)
+
+    def test_a_coordinator_cannot_take_cash_for_their_own_group(self):
+        self.client.force_authenticate(self.coordinator)
+        response = self.client.post(f'{DESK}/registrations/{self.seats[0].id}/group-cash/')
+        self.assertEqual(response.status_code, 403)
+        self.seats[0].refresh_from_db()
+        self.assertEqual(self.seats[0].payment_status, EventRegistration.PaymentStatus.PENDING)
+
+    def test_a_seat_of_no_group_is_not_found(self):
+        registration = self.apply()
+        self.client.force_authenticate(self.desk)
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/group-cash/')
+        self.assertEqual(response.status_code, 404)
+
 
 class WholeEventTests(ApplicationTestCase):
     """The registration department and the regional coordinator see everyone."""
@@ -657,6 +779,11 @@ class RoleTests(ApplicationTestCase):
         self.assertTrue({'registrations.view', 'registrations.approve', 'events.checkin'}
                         <= role.permission_codes())
         self.assertNotIn('events.manage', role.permission_codes())
+        self.assertIn('registrations.cash', role.permission_codes())
+        for coordinator in ('province_coordinator', 'regional_coordinator',
+                            'national_coordinator'):
+            self.assertNotIn('registrations.cash',
+                             Role.objects.get(code=coordinator).permission_codes())
 
     def test_an_event_says_it_takes_applications(self):
         self.client.force_authenticate(user=self.teen)

@@ -65,6 +65,9 @@ class Perm:
     # where the person's home node, or a guest's event, sits in their subtree.
     REGISTRATIONS_VIEW = 'registrations.view'
     REGISTRATIONS_APPROVE = 'registrations.approve'
+    # Taking money in cash at the venue and marking the place paid. The
+    # Registration Department alone: coordinators confirm, the desk takes money.
+    REGISTRATIONS_CASH = 'registrations.cash'
 
 
 # (code, human label) — the full registered vocabulary for this phase.
@@ -93,6 +96,7 @@ REGISTRY = [
     (Perm.PAYMENTS_RECONCILE, 'Verify transfer receipts and reconcile payments'),
     (Perm.REGISTRATIONS_VIEW, 'See who registered or applied for events, with the totals'),
     (Perm.REGISTRATIONS_APPROVE, 'Confirm or decline applications to come to an event'),
+    (Perm.REGISTRATIONS_CASH, 'Take payment in cash at the venue'),
 ]
 
 ALL_PERMISSION_CODES = [code for code, _ in REGISTRY]
@@ -228,11 +232,12 @@ ROLE_SEED = [
         'code': 'registration_officer',
         'label': 'Registration Department',
         'description': 'Sees who registered or applied for events, confirms '
-                       'applications and guests, and checks people in.',
+                       'applications and guests, takes cash at the venue, '
+                       'and checks people in.',
         'allowed_node_types': [_NATIONAL, _REGION],
         'permissions': [
             Perm.HIERARCHY_VIEW, Perm.EVENTS_VIEW, Perm.EVENTS_CHECKIN,
-            Perm.REGISTRATIONS_VIEW, Perm.REGISTRATIONS_APPROVE,
+            Perm.REGISTRATIONS_VIEW, Perm.REGISTRATIONS_APPROVE, Perm.REGISTRATIONS_CASH,
         ],
         'is_system': True,
     },

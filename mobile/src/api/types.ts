@@ -762,6 +762,10 @@ export interface DeskRegistration {
   can_take_cash: boolean;
   /** Confirmed and paid, not yet in: the desk can let them in. A separate step. */
   can_check_in: boolean;
+  /** A coordinator's group seat: what the whole group still owes, or null. */
+  group_balance?: string | null;
+  /** The registration department may take the group's money in cash, for every seat at once. */
+  can_take_group_cash?: boolean;
 }
 
 /** Which people the desk list shows. */

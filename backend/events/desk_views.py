@@ -11,6 +11,7 @@ these views only ask them.
     GET  desk/registrations/?event=<id>     the people, filtered and paged
     GET  desk/registrations/export/?event=  the same people, as a spreadsheet
     POST desk/registrations/<id>/approve/   `paid_cash` to record money taken
+    POST desk/registrations/<id>/group-cash/ a coordinator's group paid in cash
     POST desk/registrations/<id>/decline/   with an optional `reason`
     POST desk/registrations/<id>/checkin/   let them in: a separate step
 """
@@ -28,8 +29,8 @@ from rest_framework.views import APIView
 from identity.authorization import HasPermission, has_any_permission
 from identity.permissions_registry import Perm
 
-from . import applications, checkin
-from .models import Event, EventRegistration
+from . import applications, batches, checkin
+from .models import Event, EventRegistration, RegistrationBatch
 from .serializers import EventRegistrationListSerializer
 
 Approval = EventRegistration.Approval
@@ -180,7 +181,7 @@ class DeskRegistrationsView(generics.ListAPIView):
         if rows:
             by_id = {
                 str(r.pk): r for r in EventRegistration.objects.select_related(
-                    'event', 'event__scope_node', 'node',
+                    'event', 'event__scope_node', 'node', 'batch',
                 ).filter(pk__in=[row['id'] for row in rows])
             }
             for row in rows:
@@ -198,7 +199,8 @@ def _may_check_in(user, event):
 def _actions(user, registration, row):
     """What the desk may do with this person: `can_decide`, `can_take_cash`, `can_check_in`."""
     if registration is None:
-        row.update(can_decide=False, can_take_cash=False, can_check_in=False)
+        row.update(can_decide=False, can_take_cash=False, can_check_in=False,
+                   group_balance=None, can_take_group_cash=False)
         return row
     decides = applications.can_decide(user, registration)
     live = registration.status in (EventRegistration.Status.PENDING,
@@ -208,7 +210,17 @@ def _actions(user, registration, row):
     row['can_decide'] = bool(decides and registration.awaiting_approval)
     row['can_take_cash'] = bool(
         decides and live and owes and not registration.batch_id
+        and applications.can_take_cash(user, registration.event)
         and registration.status != EventRegistration.Status.WAITLISTED)
+    # A group's seats are paid for together: the group's balance, and whether
+    # this user may take it in cash (the registration department).
+    batch = registration.batch if registration.batch_id else None
+    owes_group = bool(batch and not registration.event.is_free
+                      and batch.status not in (RegistrationBatch.Status.PAID,
+                                             RegistrationBatch.Status.CANCELLED) and batch.balance > 0)
+    row['group_balance'] = str(batch.balance) if owes_group else None
+    row['can_take_group_cash'] = bool(
+        owes_group and applications.can_take_cash(user, registration.event))
     row['can_check_in'] = bool(
         registration.status == EventRegistration.Status.CONFIRMED
         and not registration.awaiting_approval
@@ -282,6 +294,37 @@ class ApproveApplicationView(_Decision):
             paid_cash=_flag(request.data.get('paid_cash')),
             amount=amount,
         )
+
+
+class GroupCashView(APIView):
+    """
+    A coordinator's group paid in cash at the venue: the registration
+    department records the money and the group's seats are paid and confirmed.
+    `registration` is any seat of the group, as the desk list shows it.
+    """
+
+    permission_classes = [permissions.IsAuthenticated, HasPermission(Perm.REGISTRATIONS_CASH)]
+
+    def post(self, request, pk):
+        seat = (
+            applications.desk_queryset(request.user)
+            .select_related('event', 'event__scope_node', 'batch')
+            .filter(pk=pk, batch__isnull=False).first()
+        )
+        if seat is None:
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            amount = _amount(request.data.get('amount'))
+            batch = batches.take_cash(request.user, seat.batch, amount=amount)
+        except (applications.ApplicationError, batches.BatchError) as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({
+            'reference': batch.reference,
+            'status': batch.status,
+            'amount_paid': str(batch.amount_paid),
+            'seats': batch.seats.exclude(status=EventRegistration.Status.CANCELLED).count(),
+            'registration': _row(request.user, seat),
+        })
 
 
 class DeclineApplicationView(_Decision):
