@@ -1088,9 +1088,9 @@ const GroupDetail = ({
   }
   const b = batch.data;
   const canChange = !readOnly && b.status !== 'cancelled';
-  // The server sends the codes only to the group's coordinators. Without them
-  // there is no ticket sheet to hand out, so neither is offered.
-  const showCodes = b.seats.some((s) => s.claim_code);
+  // The ticket sheet is for the group's coordinators. A group of children has
+  // no codes to show (a child's seat is never claimed) but still has tickets.
+  const showCodes = b.can_share_tickets ?? b.seats.some((s) => s.claim_code);
 
   const saveNames = async () => {
     if (!editing) return;
@@ -1106,10 +1106,13 @@ const GroupDetail = ({
           const kept = seat && !isPlaceholder(seat.attendee_name) ? seat.attendee_name : '';
           const name = (change.name ?? kept).trim();
           const years = change.age === undefined ? undefined : Number.parseInt(change.age, 10);
+          // An age cleared is sent as null, so the server forgets it.
+          const age =
+            change.age === undefined ? {} : change.age.trim() === '' ? { age: null } : Number.isFinite(years) ? { age: years } : {};
           return {
             registration_id,
             name,
-            ...(years !== undefined && Number.isFinite(years) ? { age: years } : {}),
+            ...age,
             ...(change.guardian_name !== undefined ? { guardian_name: change.guardian_name.trim() } : {}),
             ...(change.guardian_phone !== undefined ? { guardian_phone: change.guardian_phone.trim() } : {}),
           };

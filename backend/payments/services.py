@@ -395,6 +395,16 @@ class PaymentService:
             if payment.status == Payment.Status.SUCCESS:
                 return payment, False
 
+            # Cash was taken at the venue in its place, and the checkout was
+            # paid anyway: the money is real. Recorded and flagged for a
+            # refund; the cash already settled what it was for.
+            from . import cash
+            if cash.is_replaced_by_cash(payment):
+                expected = int(payment.amount * 100)
+                if charge.get('amount') != expected:
+                    raise PaymentAmountMismatch('Amount paid does not match the amount due.')
+                return cash.late_capture_after_cash(payment, charge), False
+
             if payment.status in (Payment.Status.REFUNDED, Payment.Status.CANCELLED):
                 # A replayed success must not revive a refunded payment.
                 logger.warning(

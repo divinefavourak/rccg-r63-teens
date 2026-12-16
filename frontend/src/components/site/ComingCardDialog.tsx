@@ -4,8 +4,8 @@ import { createPortal } from 'react-dom';
 import api from '../../api/axios';
 
 type Phrase = 'attending' | 'coming' | 'there';
-type Design = 'poster' | 'classic';
-type Theme = 'green' | 'amber' | 'violet' | 'pink' | 'sky';
+type Design = 'badge' | 'poster' | 'classic';
+type Theme = 'red' | 'green' | 'amber' | 'violet' | 'pink' | 'sky';
 type PhotoSource = 'profile' | 'upload' | 'none';
 /** Full screen for a status or story (9:16), or 4:5 for a feed post. */
 type Shape = 'story' | 'post';
@@ -21,6 +21,7 @@ type ComingCard = {
 };
 
 const DESIGNS: { value: Design; label: string }[] = [
+    { value: 'badge', label: 'Badge' },
     { value: 'poster', label: 'Poster' },
     { value: 'classic', label: 'Simple' },
 ];
@@ -44,6 +45,7 @@ const PHOTOS: { value: PhotoSource; label: string }[] = [
 
 /** The app's colour-block colours, as the server draws them. */
 const THEMES: { value: Theme; label: string; colour: string }[] = [
+    { value: 'red', label: 'Red', colour: '#E63946' },
     { value: 'green', label: 'Green', colour: '#10B981' },
     { value: 'amber', label: 'Amber', colour: '#FFC857' },
     { value: 'violet', label: 'Violet', colour: '#B9A5FF' },
@@ -109,9 +111,9 @@ const ComingCardDialog = ({ registrationId, eventTitle, onClose, returnFocusTo }
     const panelRef = useRef<HTMLDivElement>(null);
     const fileRef = useRef<HTMLInputElement>(null);
 
-    const [design, setDesign] = useState<Design>('poster');
+    const [design, setDesign] = useState<Design>('badge');
     const [phrase, setPhrase] = useState<Phrase>('attending');
-    const [theme, setTheme] = useState<Theme>('amber');
+    const [theme, setTheme] = useState<Theme>('red');
     const [shape, setShape] = useState<Shape>('story');
     const [source, setSource] = useState<PhotoSource>('profile');
     const [upload, setUpload] = useState<{ file: File; n: number } | null>(null);

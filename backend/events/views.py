@@ -488,9 +488,9 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
         The "I'm coming" card for one of the caller's own registrations: a
         picture to post to a status or a story (`coming_card.py`).
 
-        Takes `design` (poster, like a programme flier | classic), `phrase`
-        (attending | coming | there), `theme` (green | amber | violet | pink
-        | sky), `shape` (story, full screen 9:16 | post, 4:5), and `photo_source`: `profile` for the teen's own photo,
+        Takes `design` (badge, the photo on an ID badge on a lanyard | poster,
+        like a programme flier | classic), `phrase` (attending | coming |
+        there), `theme` (red | green | amber | violet | pink | sky), `shape` (story, full screen 9:16 | post, 4:5), and `photo_source`: `profile` for the teen's own photo,
         `upload` with a `photo` file for another, or `none` for their initial.
         The uploaded photo is not kept. Answers with the card as a data URL,
         the words to share with it and the event's link.

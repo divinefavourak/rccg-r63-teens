@@ -24,6 +24,7 @@ import { BackHeader, EmptyState, Skeleton } from '../../src/ui/screen';
 import { useTokens } from '../../src/theme/ThemeProvider';
 
 const DESIGNS: { value: ComingCardDesign; label: string }[] = [
+  { value: 'badge', label: 'Badge' },
   { value: 'poster', label: 'Poster' },
   { value: 'classic', label: 'Simple' },
 ];
@@ -50,6 +51,7 @@ const PHOTOS: { value: ComingCardPhotoSource; label: string }[] = [
 
 /** The server's THEMES, in the same order; the swatches only need the colour. */
 const THEMES: { value: ComingCardTheme; label: string; colour: string }[] = [
+  { value: 'red', label: 'Red', colour: '#E63946' },
   { value: 'green', label: 'Green', colour: '#10B981' },
   { value: 'amber', label: 'Amber', colour: '#FFC857' },
   { value: 'violet', label: 'Violet', colour: '#B9A5FF' },
@@ -81,10 +83,10 @@ export default function ComingCardScreen() {
   const mine = useMyRegistrations(!isGuest);
   const ticket = (mine.data ?? []).find((r) => r.id === id);
 
-  // The poster, like a programme flier, glowing amber: what most teens post.
-  const [design, setDesign] = useState<ComingCardDesign>('poster');
+  // The badge on a lanyard, in crimson, by default; the poster and the simple card are a tap away.
+  const [design, setDesign] = useState<ComingCardDesign>('badge');
   const [phrase, setPhrase] = useState<ComingCardPhrase>('attending');
-  const [theme, setTheme] = useState<ComingCardTheme>('amber');
+  const [theme, setTheme] = useState<ComingCardTheme>('red');
   const [shape, setShape] = useState<ComingCardShape>('story');
   const [source, setSource] = useState<ComingCardPhotoSource>('profile');
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -341,7 +343,7 @@ export default function ComingCardScreen() {
 
         <View className="gap-2">
           <Text className="font-ui-sb text-[14px] leading-5 text-ink-2">Colour</Text>
-          <View accessibilityRole="radiogroup" className="flex-row gap-3">
+          <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-3">
             {THEMES.map((option) => {
               const selected = option.value === theme;
               return (

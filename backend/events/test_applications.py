@@ -386,6 +386,308 @@ class CashAtTheVenueTests(ApplicationTestCase):
             format='json')
         self.assertEqual(response.status_code, 404)
 
+    def test_no_cash_while_a_transfer_receipt_waits(self):
+        registration = self.apply_as_guest()
+        applications.approve(self.desk, registration)
+        waiting_receipt(registration=registration)
+        self.client.force_authenticate(user=self.desk)
+        listed = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+        row = next(r for r in listed.data['results'] if str(r['id']) == str(registration.id))
+        self.assertFalse(row['can_take_cash'])
+        response = self.take_cash(registration)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('receipt', response.data['detail'])
+        registration.refresh_from_db()
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+
+    def test_a_checkout_started_while_their_cash_is_taken_stops_it(self):
+        from payments import cash
+        from payments.models import Payment
+        registration = self.apply_as_guest()
+        applications.approve(self.desk, registration)
+        real = cash.retire_checkouts
+
+        def then_a_checkout_starts(payments, user):
+            real(payments, user)
+            Payment.objects.create(
+                registration=registration, amount=registration.event.price or Decimal('1'),
+                reference='SQ-LATE', payer_email='teen@example.com', description='Ticket',
+                authorization_url='https://pay.example/x')
+        with mock.patch('payments.registrations.check', return_value=False), \
+                mock.patch('payments.cash.retire_checkouts', side_effect=then_a_checkout_starts):
+            response = self.take_cash(registration)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('started just now', response.data['detail'])
+        registration.refresh_from_db()
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+
+    @mock.patch('payments.registrations.check', return_value=False)
+    def test_no_cash_while_their_own_checkout_may_be_paid(self, _check):
+        from payments.models import Payment
+        registration = self.apply_as_guest()
+        applications.approve(self.desk, registration)
+        Payment.objects.create(
+            registration=registration, amount=registration.event.price or Decimal('1'),
+            reference='SQ-OWN', payer_email='teen@example.com', description='Ticket',
+            authorization_url='https://pay.example/x')
+        response = self.take_cash(registration)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('online payment', response.data['detail'])
+        registration.refresh_from_db()
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+
+    def test_only_the_registration_department_takes_cash(self):
+        registration = self.apply()
+        regional = make_user('regional')
+        grant(regional, 'regional_coordinator', self.tree['r1'])
+        for user in (self.coordinator, regional):
+            self.client.force_authenticate(user=user)
+            listed = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+            row = next(r for r in listed.data['results'] if str(r['id']) == str(registration.id))
+            self.assertTrue(row['can_decide'], user)
+            self.assertFalse(row['can_take_cash'], user)
+            response = self.client.post(
+                f'{DESK}/registrations/{registration.id}/approve/', {'paid_cash': True},
+                format='json')
+            self.assertEqual(response.status_code, 400, (user, response.data))
+            self.assertIn('registration department', response.data['detail'])
+            registration.refresh_from_db()
+            # Refused outright: not half-confirmed without the money.
+            self.assertEqual(registration.approval_status, Approval.AWAITING)
+            self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+        # The coordinator can still confirm it; the teen then pays, or pays the desk.
+        self.client.force_authenticate(user=self.coordinator)
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/approve/')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['can_take_cash'])
+        self.client.force_authenticate(user=self.desk)
+        listed = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+        row = next(r for r in listed.data['results'] if str(r['id']) == str(registration.id))
+        self.assertTrue(row['can_take_cash'])
+        self.assertEqual(self.take_cash(registration).status_code, 200)
+
+
+class ChildrenInAGroupTests(ApplicationTestCase):
+    """
+    A coordinator registers children as a group on an event that takes
+    applications: no application to confirm, names on the seats, the group paid
+    once (in cash at the venue by the registration department), then the door.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.event.is_free = False
+        self.event.price = Decimal('7000')
+        self.event.save()
+        self.client.force_authenticate(self.coordinator)
+        response = self.client.post('/api/v1/events/batches/', {
+            'event': str(self.event.id), 'node': str(self.tree['prov'].id),
+            'male_count': 1, 'female_count': 1, 'consent_attested': True,
+            'contact_email': 'coord@example.com', 'contact_phone': '08031234567',
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.batch_id = response.data['id']
+        tickets = [seat['registration_id'] for seat in response.data['seats']]
+        response = self.client.patch(f'/api/v1/events/batches/{self.batch_id}/seats/', {'seats': [
+            {'registration_id': tickets[0], 'name': 'Tobi Ade', 'age': 9,
+             'guardian_name': 'Mrs Ade', 'guardian_phone': '08030000001'},
+            {'registration_id': tickets[1], 'name': 'Kemi Ade', 'age': 7,
+             'guardian_name': 'Mrs Ade', 'guardian_phone': '08030000001'},
+        ]}, format='json')
+        self.assertEqual(response.data['updated'], 2, response.data)
+        self.seats = list(EventRegistration.objects.filter(batch_id=self.batch_id))
+
+    def desk_rows(self, user):
+        self.client.force_authenticate(user)
+        listed = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+        return {str(r['id']): r for r in listed.data['results']}
+
+    def test_the_children_skip_the_application_queue_and_show_at_the_desk(self):
+        for seat in self.seats:
+            self.assertEqual(seat.approval_status, Approval.NOT_NEEDED)
+            self.assertEqual(seat.status, Status.PENDING)
+        for user in (self.coordinator, self.desk):
+            rows = self.desk_rows(user)
+            for seat in self.seats:
+                row = rows[str(seat.id)]
+                self.assertFalse(row['can_decide'])
+                self.assertFalse(row['can_take_cash'])
+                self.assertFalse(row['can_check_in'])
+                self.assertEqual(row['group_balance'], '14000.00')
+        self.assertFalse(self.desk_rows(self.coordinator)[str(self.seats[0].id)]['can_take_group_cash'])
+        self.assertTrue(self.desk_rows(self.desk)[str(self.seats[0].id)]['can_take_group_cash'])
+        self.assertNotIn(str(self.seats[0].id), self.desk_rows(self.other_coordinator))
+
+    def test_the_registration_department_takes_the_groups_cash(self):
+        seat = self.seats[0]
+        self.client.force_authenticate(self.desk)
+        short = self.client.post(f'{DESK}/registrations/{seat.id}/group-cash/',
+                                 {'amount': '7000'}, format='json')
+        self.assertEqual(short.status_code, 400)
+        self.assertIn('full amount', short.data['detail'])
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(f'{DESK}/registrations/{seat.id}/group-cash/')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['status'], 'paid')
+        self.assertEqual(response.data['seats'], 2)
+        self.assertTrue(response.data['registration']['can_check_in'])
+        self.assertIsNone(response.data['registration']['group_balance'])
+        for seat in self.seats:
+            seat.refresh_from_db()
+            self.assertEqual(seat.status, Status.CONFIRMED)
+            self.assertEqual(seat.payment_status, EventRegistration.PaymentStatus.PAID)
+        from payments import receipts
+        treasurer = make_user('treasurer')
+        grant(treasurer, 'regional_coordinator', self.tree['r1'])
+        self.assertEqual(receipts.summary(self.event, treasurer)['received_cash'], Decimal('14000'))
+        again = self.client.post(f'{DESK}/registrations/{seat.id}/group-cash/')
+        self.assertEqual(again.status_code, 400)
+        result = checkin.scan(self.event, self.seats[1].registration_id, self.desk)
+        self.assertEqual(result['outcome'], checkin.CHECKED_IN)
+
+    def test_a_coordinator_cannot_take_cash_for_their_own_group(self):
+        self.client.force_authenticate(self.coordinator)
+        response = self.client.post(f'{DESK}/registrations/{self.seats[0].id}/group-cash/')
+        self.assertEqual(response.status_code, 403)
+        self.seats[0].refresh_from_db()
+        self.assertEqual(self.seats[0].payment_status, EventRegistration.PaymentStatus.PENDING)
+
+    def test_no_group_cash_while_a_transfer_receipt_waits(self):
+        from events.models import RegistrationBatch
+        waiting_receipt(batch=RegistrationBatch.objects.get(pk=self.batch_id))
+        self.assertFalse(self.desk_rows(self.desk)[str(self.seats[0].id)]['can_take_group_cash'])
+        self.client.force_authenticate(self.desk)
+        response = self.client.post(f'{DESK}/registrations/{self.seats[0].id}/group-cash/')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('receipt', response.data['detail'])
+        from payments.models import Payment
+        self.assertFalse(Payment.objects.filter(channel='cash').exists())
+
+    def test_a_childs_seat_keeps_its_code(self):
+        from events import batches
+        response = self.client.get(f'/api/v1/events/batches/{self.batch_id}/')
+        for seat in response.data['seats']:
+            self.assertNotIn('claim_code', seat)
+        seat = self.seats[0]
+        teen = make_user('teen-claims')
+        with self.assertRaisesMessage(batches.BatchError, 'kept for a child'):
+            batches.claim(teen, seat.registration_id, seat.claim_code)
+        seat.refresh_from_db()
+        self.assertIsNone(seat.claimed_at)
+
+    def test_clearing_a_childs_age_and_parent(self):
+        seat = self.seats[0]
+        response = self.client.patch(f'/api/v1/events/batches/{self.batch_id}/seats/', {'seats': [
+            {'registration_id': seat.registration_id, 'name': 'Tobi Ade', 'age': None,
+             'guardian_name': '', 'guardian_phone': ''},
+        ]}, format='json')
+        self.assertEqual(response.data['updated'], 1, response.data)
+        seat.refresh_from_db()
+        self.assertIsNone(seat.attendee_age)
+        self.assertEqual((seat.guardian_name, seat.guardian_phone), ('', ''))
+
+    def open_checkout(self, minutes_ago):
+        from payments.models import Payment
+        from events.models import RegistrationBatch
+        payment = Payment.objects.create(
+            batch=RegistrationBatch.objects.get(pk=self.batch_id), payer_email='coord@example.com',
+            description='Group',
+            amount=Decimal('14000'), reference=f'SQ-{minutes_ago}', status=Payment.Status.PENDING,
+            authorization_url='https://pay.example/x')
+        Payment.objects.filter(pk=payment.pk).update(
+            initiated_at=timezone.now() - timedelta(minutes=minutes_ago))
+        return payment
+
+    def take_group_cash(self):
+        self.client.force_authenticate(self.desk)
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(f'{DESK}/registrations/{self.seats[0].id}/group-cash/')
+
+    @mock.patch('payments.registrations.check', return_value=False)
+    def test_no_group_cash_while_a_checkout_may_still_be_paid(self, _check):
+        from payments.models import Payment
+        self.open_checkout(minutes_ago=5)
+        response = self.take_group_cash()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('online payment', response.data['detail'])
+        self.assertFalse(Payment.objects.filter(channel='cash').exists())
+
+    @mock.patch('payments.registrations.check', return_value=False)
+    @override_settings(SQUAD_SECRET_KEY='sandbox_sk_dummy')
+    def test_cash_retires_an_old_checkout_and_a_late_capture_is_flagged(self, _check):
+        from payments.models import Payment
+        from payments.services import PaymentService
+        old = self.open_checkout(minutes_ago=45)
+        response = self.take_group_cash()
+        self.assertEqual(response.status_code, 200, response.data)
+        old.refresh_from_db()
+        self.assertEqual(old.status, Payment.Status.CANCELLED)
+        self.assertTrue(old.metadata['superseded_by_cash'])
+        # Squad says it was paid after all: kept, flagged, nothing settled twice.
+        with mock.patch('events.batches.refresh') as refresh:
+            payment, completed = PaymentService()._complete(
+                old.reference, {'amount': 1400000, 'raw': {}, 'channel': 'card'})
+        self.assertFalse(completed)
+        refresh.assert_not_called()
+        self.assertEqual(payment.status, Payment.Status.SUCCESS)
+        self.assertTrue(payment.metadata['late_after_cash'])
+
+    def test_a_checkout_started_while_cash_is_taken_stops_the_cash(self):
+        from payments import cash
+        from payments.models import Payment
+        real = cash.retire_checkouts
+
+        def then_a_checkout_starts(payments, user):
+            real(payments, user)
+            # What a coordinator's "Pay now" does between the scan and the lock.
+            self.open_checkout(minutes_ago=0)
+        with mock.patch('payments.registrations.check', return_value=False), \
+                mock.patch('payments.cash.retire_checkouts', side_effect=then_a_checkout_starts):
+            response = self.take_group_cash()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('started just now', response.data['detail'])
+        self.assertFalse(Payment.objects.filter(channel='cash').exists())
+
+    def test_cash_asks_about_every_open_checkout(self):
+        for minutes in (40, 80, 120, 160, 200, 240, 280):
+            self.open_checkout(minutes_ago=minutes)
+        with mock.patch('payments.registrations.check', return_value=False) as check:
+            response = self.take_group_cash()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(check.call_count, 7)
+
+    @override_settings(SQUAD_SECRET_KEY='sandbox_sk_dummy')
+    def test_a_checkout_already_paid_is_recorded_before_cash(self):
+        from payments.models import Payment
+        from payments.services import PaymentService
+        paid = self.open_checkout(minutes_ago=2)
+
+        def squad_says_paid(payment):
+            PaymentService()._complete(payment.reference,
+                                       {'amount': 1400000, 'raw': {}, 'channel': 'card'})
+            return True
+        with mock.patch('payments.registrations.check', side_effect=squad_says_paid):
+            response = self.take_group_cash()
+        self.assertEqual(response.status_code, 400)
+        paid.refresh_from_db()
+        self.assertEqual(paid.status, Payment.Status.SUCCESS)
+        self.assertFalse(Payment.objects.filter(channel='cash').exists())
+
+    def test_a_seat_of_no_group_is_not_found(self):
+        registration = self.apply()
+        self.client.force_authenticate(self.desk)
+        response = self.client.post(f'{DESK}/registrations/{registration.id}/group-cash/')
+        self.assertEqual(response.status_code, 404)
+
+
+def waiting_receipt(**target):
+    """A transfer receipt sent and not yet checked."""
+    from datetime import date
+    from payments.models import PaymentReceipt
+    return PaymentReceipt.objects.create(
+        amount_claimed=Decimal('7000'), paid_on=date(2026, 12, 1), file='receipts/x.pdf',
+        file_sha256='0' * 64, **target)
+
 
 class WholeEventTests(ApplicationTestCase):
     """The registration department and the regional coordinator see everyone."""
@@ -657,6 +959,11 @@ class RoleTests(ApplicationTestCase):
         self.assertTrue({'registrations.view', 'registrations.approve', 'events.checkin'}
                         <= role.permission_codes())
         self.assertNotIn('events.manage', role.permission_codes())
+        self.assertIn('registrations.cash', role.permission_codes())
+        for coordinator in ('province_coordinator', 'regional_coordinator',
+                            'national_coordinator'):
+            self.assertNotIn('registrations.cash',
+                             Role.objects.get(code=coordinator).permission_codes())
 
     def test_an_event_says_it_takes_applications(self):
         self.client.force_authenticate(user=self.teen)

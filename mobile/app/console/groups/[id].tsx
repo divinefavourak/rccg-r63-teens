@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, RefreshControl, ScrollView, Share, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { createURL } from 'expo-linking';
 
-import { useBatch, useBatchCheckout, useCheckBatchPayment } from '../../../src/api/queries';
+import { useBatch, useBatchCheckout, useCheckBatchPayment, useNameSeat } from '../../../src/api/queries';
 import type { BatchDetail, Seat } from '../../../src/api/types';
 import {
   BankDetails,
@@ -20,11 +20,15 @@ import { useTokens } from '../../../src/theme/ThemeProvider';
 import { Button } from '../../../src/ui/Button';
 import { Press } from '../../../src/ui/Press';
 import { StatTile } from '../../../src/ui/cards';
-import { BackHeader, EmptyState, SectionTitle, Skeleton } from '../../../src/ui/screen';
+import { TextField } from '../../../src/ui/inputs';
+import { BackHeader, EmptyState, SectionTitle, Sheet, Skeleton } from '../../../src/ui/screen';
 
 /** After the coordinator is sent to pay, how often and how long to look for it. */
 const PAID_POLL_MS = 10000;
 const PAID_POLL_FOR_MS = 5 * 60 * 1000;
+
+/** A seat nobody has named yet carries "<church> · seat <n>" (`batches._add_seats`). */
+const named = (seat: Seat) => seat.claimed || !/ · seat \d+$/.test(seat.attendee_name);
 
 const genderWord = (g: string) => (g === 'male' ? 'Boy' : g === 'female' ? 'Girl' : '');
 
@@ -53,8 +57,9 @@ function ticketSheet(group: BatchDetail): string {
 
 /**
  * One group: its seats with their ticket numbers and codes, sharing them, and
- * paying for the group, on Squad or by transfer and a receipt. Naming seats
- * and changing the numbers stay on the web Console.
+ * paying for the group, on Squad or by transfer and a receipt, and naming a
+ * seat: a child's name, age and the parent to call. Changing the numbers, and
+ * naming many seats from a spreadsheet, stay on the web Console.
  */
 export default function GroupScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -65,6 +70,57 @@ export default function GroupScreen() {
   const [sending, setSending] = useState(false);
   const [sentToPay, setSentToPay] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
+  // The seat being named, and what is typed for it.
+  const nameSeat = useNameSeat(id);
+  const [naming, setNaming] = useState<Seat | null>(null);
+  const [draft, setDraft] = useState({ name: '', age: '', guardian_name: '', guardian_phone: '' });
+  const [nameError, setNameError] = useState<string | null>(null);
+  // Which opening of the sheet a save belongs to: one that finishes after the
+  // sheet was closed, or opened for another seat, must not close or touch it.
+  const namingSession = useRef(0);
+
+  const openNaming = useCallback((seat: Seat) => {
+    namingSession.current += 1;
+    setNameError(null);
+    setDraft({
+      name: named(seat) ? seat.attendee_name : '',
+      age: seat.attendee_age != null ? String(seat.attendee_age) : '',
+      guardian_name: seat.guardian_name ?? '',
+      guardian_phone: seat.guardian_phone ?? '',
+    });
+    setNaming(seat);
+  }, []);
+
+  const saveName = useCallback(async () => {
+    if (!naming) return;
+    const name = draft.name.trim();
+    const age = draft.age.trim();
+    if (!name) return setNameError('Type the child’s name.');
+    if (age && !/^\d{1,2}$/.test(age)) return setNameError('Type the age in years, for example 9.');
+    setNameError(null);
+    const session = namingSession.current;
+    try {
+      await nameSeat.mutateAsync({
+        registration_id: naming.registration_id,
+        name,
+        // Cleared means cleared: null tells the server to forget the age.
+        age: age ? Number(age) : null,
+        guardian_name: draft.guardian_name.trim(),
+        guardian_phone: draft.guardian_phone.trim(),
+      });
+      if (session === namingSession.current) setNaming(null);
+    } catch (err) {
+      if (session !== namingSession.current) return;
+      setNameError(err instanceof Error ? err.message : 'That did not go through. Please try again.');
+    }
+  }, [naming, draft, nameSeat]);
+
+  // Not while a save is on its way: it would land on a sheet already gone.
+  const closeNaming = useCallback(() => {
+    if (nameSeat.isPending) return;
+    namingSession.current += 1;
+    setNaming(null);
+  }, [nameSeat.isPending]);
   // What was just copied, said for a moment in a toast: "all" or a ticket number.
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -164,7 +220,9 @@ export default function GroupScreen() {
   const free = Number(data.amount_due) === 0;
   const seats = data.seats.filter((s) => s.status !== 'cancelled');
   const claimed = seats.filter((s) => s.claimed).length;
-  const hasCodes = seats.some((s) => !!s.claim_code);
+  // The coordinators' ticket sheet: a group of children has no codes to show
+  // (their seats are never claimed) but still has ticket numbers to share.
+  const hasCodes = data.can_share_tickets ?? seats.some((s) => !!s.claim_code);
   const owes = !free && Number(data.balance) > 0 && data.status !== 'cancelled';
   const ready = data.status === 'paid' || (free && data.status !== 'cancelled');
   const unclaimed = seats.filter((s) => !s.claimed && s.claim_code).length;
@@ -284,12 +342,13 @@ export default function GroupScreen() {
           {ready && unclaimed > 0
             ? 'Paid and confirmed. Hand out the codes: tap one to copy it, or copy them all for your group chat. '
             : 'Give each teen their code to claim in the app: tap one to copy it. '}
-          Children without a phone need not claim: the desk checks them in by ticket number or name.
+          Children without a phone need not claim: tap a seat to put the child’s name, age and a parent’s
+          phone on it, and the desk checks them in by ticket number or name.
         </Text>
         {hasCodes && (
           <View className="flex-row gap-3">
             <Button
-              label="Copy all codes"
+              label={unclaimed > 0 ? 'Copy all codes' : 'Copy ticket list'}
               variant={ready ? 'primary' : 'secondary'}
               onPress={() => copy(ticketSheet(data), 'all')}
               className="flex-1"
@@ -305,6 +364,7 @@ export default function GroupScreen() {
               last={i === seats.length - 1}
               copied={copied === seat.registration_id}
               onCopy={() => copy(showCode(seat.claim_code), seat.registration_id)}
+              onName={seat.claimed ? undefined : () => openNaming(seat)}
             />
           ))}
         </View>
@@ -322,9 +382,56 @@ export default function GroupScreen() {
         </View>
 
         <Text className="text-center font-ui text-[12px] leading-4 text-ink-3">
-          To add names or change the numbers, use the Console on the website.
+          To change the numbers, or add many names from a spreadsheet, use the Console on the website.
         </Text>
       </ScrollView>
+
+      <Sheet visible={!!naming} onClose={closeNaming}>
+        {/* Scrolls, so Save stays reachable above the keyboard on a small phone. */}
+        <ScrollView
+          className="w-full"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: 12, paddingTop: 8, paddingBottom: 8 }}
+        >
+          <Text accessibilityRole="header" className="font-ui-b text-[20px] leading-7 text-ink-1">
+            Who is on {naming?.registration_id}?
+          </Text>
+          <Text className="font-ui text-[14px] leading-5 text-ink-2">
+            For a child without a phone. The desk finds them by this name and calls the parent if needed.
+          </Text>
+          {!!nameError && (
+            <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
+              {nameError}
+            </Text>
+          )}
+          <TextField label="Child’s name" value={draft.name} onChange={(name) => setDraft((d) => ({ ...d, name }))} />
+          <TextField
+            label="Age"
+            value={draft.age}
+            onChange={(age) => setDraft((d) => ({ ...d, age }))}
+            keyboardType="numeric"
+          />
+          <TextField
+            label="Parent’s name"
+            value={draft.guardian_name}
+            onChange={(guardian_name) => setDraft((d) => ({ ...d, guardian_name }))}
+          />
+          <TextField
+            label="Parent’s phone"
+            value={draft.guardian_phone}
+            onChange={(guardian_phone) => setDraft((d) => ({ ...d, guardian_phone }))}
+            keyboardType="phone-pad"
+          />
+          <Button label="Save" onPress={saveName} loading={nameSeat.isPending} className="w-full" />
+          <Button
+            label="Cancel"
+            variant="tertiary"
+            onPress={closeNaming}
+            disabled={nameSeat.isPending}
+            className="w-full"
+          />
+        </ScrollView>
+      </Sheet>
     </View>
   );
 }
@@ -345,30 +452,39 @@ function SeatRow({
   last,
   copied,
   onCopy,
+  onName,
 }: {
   seat: Seat;
   last: boolean;
   copied: boolean;
   onCopy: () => void;
+  /** Put a child's name on the seat; not offered once a teen has claimed it. */
+  onName?: () => void;
 }) {
   const tokens = useTokens();
   return (
     <View className={`flex-row items-center gap-3 py-3 ${last ? '' : 'border-b border-line'}`}>
-      <View className="min-w-0 flex-1">
+      <Press
+        onPress={onName}
+        disabled={!onName}
+        accessibilityRole={onName ? 'button' : undefined}
+        accessibilityLabel={onName ? `Name the child on ${seat.registration_id}` : undefined}
+        className="min-w-0 flex-1"
+      >
         <Text selectable className="font-ui-sb text-[15px] leading-5 tracking-[0.6px] text-ink-1">
           {seat.registration_id}
         </Text>
         <Text numberOfLines={1} className="font-ui text-[13px] leading-5 text-ink-2">
           {[
             genderWord(seat.attendee_gender),
-            seat.claimed || seat.guardian_name ? seat.attendee_name : null,
+            named(seat) ? seat.attendee_name : null,
             seat.attendee_age != null ? `${seat.attendee_age}` : null,
             seat.guardian_name ? `Parent: ${seat.guardian_name}` : null,
           ]
             .filter(Boolean)
-            .join(' · ')}
+            .join(' · ') || (onName ? 'Tap to name a child' : '')}
         </Text>
-      </View>
+      </Press>
       {seat.claimed ? (
         <StatusChip label="Claimed" tone="good" />
       ) : seat.claim_code ? (

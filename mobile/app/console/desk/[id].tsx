@@ -81,6 +81,8 @@ export default function DeskEventScreen() {
   const [declining, setDeclining] = useState<DeskRegistration | null>(null);
   const [reason, setReason] = useState('');
   const [paying, setPaying] = useState<DeskRegistration | null>(null);
+  // The same sheet takes one person's money or a coordinator's whole group's.
+  const [forGroup, setForGroup] = useState(false);
   const [amount, setAmount] = useState('');
   const [failed, setFailed] = useState<string | null>(null);
 
@@ -112,13 +114,13 @@ export default function DeskEventScreen() {
       return;
     }
     try {
-      await decide.mutateAsync({ id: paying.id, decision: 'cash', amount: value });
+      await decide.mutateAsync({ id: paying.id, decision: forGroup ? 'group_cash' : 'cash', amount: value });
       setPaying(null);
     } catch (error) {
       // Kept open, with the amount, so it can be corrected and sent again.
       setFailed(error instanceof Error ? error.message : 'That did not go through. Try again.');
     }
-  }, [paying, amount, decide]);
+  }, [paying, amount, decide, forGroup]);
 
   const confirmDecline = useCallback(async () => {
     if (!declining) return;
@@ -261,9 +263,17 @@ export default function DeskEventScreen() {
               busy={decide.isPending && decide.variables?.id === person.id}
               onApprove={() => act(person, 'approve')}
               onCheckIn={() => act(person, 'checkin')}
+              canTakeGroupCash={!!person.can_take_group_cash}
               onCash={() => {
                 setFailed(null);
+                setForGroup(false);
                 setAmount(person.amount_due ? String(Number(person.amount_due)) : '');
+                setPaying(person);
+              }}
+              onGroupCash={() => {
+                setFailed(null);
+                setForGroup(true);
+                setAmount(person.group_balance ? String(Number(person.group_balance)) : '');
                 setPaying(person);
               }}
               onDecline={() => {
@@ -279,13 +289,15 @@ export default function DeskEventScreen() {
       <Sheet visible={!!paying} onClose={() => setPaying(null)}>
         <View className="w-full gap-3 pb-2 pt-2">
           <Text accessibilityRole="header" className="font-ui-b text-[20px] leading-7 text-ink-1">
-            {paying?.attendee_name} paid in cash
+            {forGroup ? `Group ${paying?.batch_reference} paid in cash` : `${paying?.attendee_name} paid in cash`}
           </Text>
           <Text className="font-ui text-[14px] leading-5 text-ink-2">
-            {paying?.approval_status === 'awaiting'
-              ? 'This confirms their application and records the payment. '
-              : 'This records the payment and confirms their place. '}
-            It does not check them in: do that when they come through.
+            {forGroup
+              ? `This records the money for the coordinator’s whole group and confirms every seat in it. `
+              : paying?.approval_status === 'awaiting'
+                ? 'This confirms their application and records the payment. '
+                : 'This records the payment and confirms their place. '}
+            It does not check anyone in: do that when they come through.
           </Text>
           {!!failed && (
             <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
@@ -389,16 +401,20 @@ function PersonCard({
   person,
   canDecide,
   canTakeCash,
+  canTakeGroupCash,
   canCheckIn,
   busy,
   onApprove,
   onDecline,
   onCash,
+  onGroupCash,
   onCheckIn,
 }: {
   person: DeskRegistration;
   canDecide: boolean;
   canTakeCash: boolean;
+  canTakeGroupCash: boolean;
+  onGroupCash: () => void;
   canCheckIn: boolean;
   busy: boolean;
   onApprove: () => void;
@@ -407,6 +423,10 @@ function PersonCard({
   onCheckIn: () => void;
 }) {
   const owes = formatNaira(person.amount_due);
+  const groupOwes = formatNaira(person.group_balance ?? null);
+  // A child usually has no phone: call the parent named on the seat instead.
+  const phone = person.attendee_phone || person.guardian_phone || '';
+  const phoneLabel = person.attendee_phone ? 'Call' : 'Call parent';
   const where = person.is_guest
     ? `Guest · ${person.guest_church || person.attendee_parish}`
     : [person.attendee_parish, person.node_name].filter(Boolean).join(' · ');
@@ -435,13 +455,13 @@ function PersonCard({
       <Text className="font-ui text-[13px] leading-4 text-ink-3">{about}</Text>
       <View className="flex-row flex-wrap items-center gap-2">
         <StatusChip {...standing(person)} />
-        {!!person.attendee_phone && (
+        {!!phone && (
           <Text
             accessibilityRole="link"
-            onPress={() => Linking.openURL(`tel:${person.attendee_phone.replace(/[^\d+]/g, '')}`).catch(() => {})}
+            onPress={() => Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => {})}
             className="font-ui-sb text-[13px] leading-4 text-ink-1 underline"
           >
-            Call {person.attendee_phone}
+            {phoneLabel} {phone}
           </Text>
         )}
       </View>
@@ -456,6 +476,19 @@ function PersonCard({
           label={owes ? `Paid ${owes} in cash` : 'Paid in cash'}
           variant="secondary"
           onPress={onCash}
+          disabled={busy}
+          className="w-full"
+        />
+      )}
+      {canTakeGroupCash && (
+        <Button
+          label={
+            groupOwes
+              ? `Group ${person.batch_reference} paid ${groupOwes} in cash`
+              : `Group ${person.batch_reference} paid in cash`
+          }
+          variant="secondary"
+          onPress={onGroupCash}
           disabled={busy}
           className="w-full"
         />

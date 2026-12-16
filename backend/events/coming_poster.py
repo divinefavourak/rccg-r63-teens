@@ -50,6 +50,8 @@ class Palette:
 
 # Keyed like `coming_card.THEMES`, so the colour a teen picks still means something.
 PALETTES = {
+    'red': Palette((255, 190, 150), (200, 30, 24), (24, 2, 2),
+                   (232, 170, 30), (150, 96, 8), (52, 6, 6)),
     'amber': Palette((255, 214, 110), (226, 96, 12), (22, 6, 2),
                      (214, 38, 22), (130, 16, 10), (48, 10, 6)),
     'green': Palette((222, 255, 150), (20, 150, 92), (2, 18, 12),

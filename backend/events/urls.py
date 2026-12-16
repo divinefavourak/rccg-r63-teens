@@ -30,6 +30,8 @@ urlpatterns = [
          name='desk-checkin'),
     path('desk/registrations/<uuid:pk>/approve/', desk_views.ApproveApplicationView.as_view(),
          name='desk-approve'),
+    path('desk/registrations/<uuid:pk>/group-cash/', desk_views.GroupCashView.as_view(),
+         name='desk-group-cash'),
     path('desk/registrations/<uuid:pk>/decline/', desk_views.DeclineApplicationView.as_view(),
          name='desk-decline'),
     # Before the router, whose `registrations/<pk>/` would take it.

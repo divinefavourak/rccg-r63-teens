@@ -642,6 +642,38 @@ export function useCreateBatch() {
   });
 }
 
+/** One seat's name, and for a child their age and the parent to call (`PATCH batches/<id>/seats/`). */
+export interface SeatName {
+  registration_id: string;
+  name: string;
+  age?: number | null;
+  guardian_name?: string;
+  guardian_phone?: string;
+}
+
+/** Put a name on a seat before anyone claims it: a child's seat is never claimed. */
+export function useNameSeat(id: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (seat: SeatName) => {
+      const result = await api.patch<{
+        updated: number;
+        errors: { error: string }[];
+        batch: BatchDetail;
+      }>('/events/batches/' + id + '/seats/', { seats: [seat] });
+      if (!result.updated) throw new Error(result.errors[0]?.error ?? 'That seat could not be named.');
+      return result.batch;
+    },
+    onSuccess: async (batch) => {
+      // A refresh already on its way would land after this and put the old
+      // names back: stop it before writing what the server just returned.
+      await qc.cancelQueries({ queryKey: keys.batch(batch.id) });
+      qc.setQueryData(keys.batch(batch.id), batch);
+      qc.invalidateQueries({ queryKey: ['console', 'desk'] });
+    },
+  });
+}
+
 /**
  * Squad's page for what a group still owes. `returnTo` is the app's own
  * address for the group: the page Squad ends on links back to it.
@@ -992,7 +1024,8 @@ export function useDecideApplication() {
   return useMutation({
     /**
      * `approve` confirms the application; `cash` also records money paid at
-     * the venue; `checkin` lets them in. Confirming never checks anyone in.
+     * the venue; `group_cash` records it for a coordinator's whole group;
+     * `checkin` lets them in. Confirming never checks anyone in.
      */
     mutationFn: ({
       id,
@@ -1001,11 +1034,14 @@ export function useDecideApplication() {
       amount,
     }: {
       id: string;
-      decision: 'approve' | 'decline' | 'cash' | 'checkin';
+      decision: 'approve' | 'decline' | 'cash' | 'group_cash' | 'checkin';
       reason?: string;
       amount?: string;
     }) => {
       const path = '/events/desk/registrations/' + id + '/';
+      // A coordinator's group paid in cash: every seat in it, at once.
+      if (decision === 'group_cash')
+        return api.post<DeskRegistration>(path + 'group-cash/', amount ? { amount } : {});
       if (decision === 'decline') return api.post<DeskRegistration>(path + 'decline/', { reason: reason ?? '' });
       if (decision === 'checkin') return api.post<DeskRegistration>(path + 'checkin/', {});
       if (decision === 'cash')

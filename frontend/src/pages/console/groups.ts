@@ -116,6 +116,8 @@ export interface BatchDetail extends BatchRow {
   can_cancel: boolean;
   can_pay_online: boolean;
   can_send_receipt: boolean;
+  /** The group's coordinators: ticket numbers to hand out, with codes where a seat has one. */
+  can_share_tickets?: boolean;
 }
 
 export const naira = (value: string | number | null | undefined) =>

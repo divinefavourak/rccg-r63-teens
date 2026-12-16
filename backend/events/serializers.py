@@ -788,7 +788,8 @@ class ComingCardOptionsSerializer(serializers.Serializer):
 
     phrase = serializers.ChoiceField(
         choices=list(coming_card.PHRASES), required=False, default=coming_card.DEFAULT_PHRASE)
-    # Left out, each design uses its own: fire for the poster, green for classic.
+    # Left out, each design uses its own: crimson for the badge, fire for the
+    # poster, green for classic.
     theme = serializers.ChoiceField(
         choices=list(coming_card.THEMES), required=False, default=None, allow_null=True)
     design = serializers.ChoiceField(
@@ -1007,7 +1008,10 @@ class BatchSeatSerializer(serializers.ModelSerializer):
         data = super().to_representation(obj)
         # The code is what proves a seat is yours. Only the group's
         # coordinators see it, not someone who can only check its payments.
-        if not self.context.get('show_claim_codes'):
+        # A child's seat is kept by the coordinator: its code is not handed
+        # out, and `batches.claim` refuses it.
+        from . import batches
+        if not self.context.get('show_claim_codes') or batches.is_child_seat(obj):
             data.pop('claim_code', None)
         return data
 
@@ -1065,6 +1069,14 @@ class RegistrationBatchDetailSerializer(RegistrationBatchSerializer):
     can_cancel = serializers.SerializerMethodField()
     can_pay_online = serializers.SerializerMethodField()
     can_send_receipt = serializers.SerializerMethodField()
+    # The ticket sheet is the coordinators', whether or not any seat has a code
+    # to show: a group of children has none, and still needs its ticket numbers.
+    can_share_tickets = serializers.SerializerMethodField()
+
+    def get_can_share_tickets(self, obj):
+        from . import batches
+        request = self.context.get('request')
+        return bool(request and batches.can_manage(request.user, obj))
 
     def get_seats(self, obj):
         seats = obj.seats.select_related('bed', 'bed__hostel').exclude(
@@ -1113,6 +1125,7 @@ class RegistrationBatchDetailSerializer(RegistrationBatchSerializer):
         fields = RegistrationBatchSerializer.Meta.fields + [
             'notes', 'consent_attested', 'seats', 'receipts', 'bank_details',
             'can_resize', 'can_cancel', 'can_pay_online', 'can_send_receipt',
+            'can_share_tickets',
         ]
         read_only_fields = fields
 

@@ -762,6 +762,10 @@ export interface DeskRegistration {
   can_take_cash: boolean;
   /** Confirmed and paid, not yet in: the desk can let them in. A separate step. */
   can_check_in: boolean;
+  /** A coordinator's group seat: what the whole group still owes, or null. */
+  group_balance?: string | null;
+  /** The registration department may take the group's money in cash, for every seat at once. */
+  can_take_group_cash?: boolean;
 }
 
 /** Which people the desk list shows. */
@@ -1116,6 +1120,8 @@ export interface BatchDetail extends BatchRow {
   } | null;
   can_pay_online: boolean;
   can_send_receipt: boolean;
+  /** The group's coordinators: ticket numbers to share, with codes where a seat has one. */
+  can_share_tickets?: boolean;
 }
 
 /** `POST /events/batches/quote/`. */
@@ -1151,9 +1157,9 @@ export interface ReceiptInput {
 /** What a coming card says at the top (`events/coming_card.py` PHRASES). */
 export type ComingCardPhrase = 'attending' | 'coming' | 'there';
 /** A poster like a programme flier, or the plain colour-block card. */
-export type ComingCardDesign = 'poster' | 'classic';
+export type ComingCardDesign = 'badge' | 'poster' | 'classic';
 /** The card's background, one of the app's colour-block colours. */
-export type ComingCardTheme = 'green' | 'amber' | 'violet' | 'pink' | 'sky';
+export type ComingCardTheme = 'red' | 'green' | 'amber' | 'violet' | 'pink' | 'sky';
 /** Full screen for a status or story (9:16), or 4:5 for a feed post. */
 export type ComingCardShape = 'story' | 'post';
 /** Whose face goes on it: the teen's own photo, one chosen for the card, or their initial. */

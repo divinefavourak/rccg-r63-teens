@@ -42,6 +42,51 @@ and when in the internal notes) and confirms the place. It does **not** check
 them in; press **Check in** (or scan them) when they go through. It also works
 for someone confirmed earlier who never paid online.
 
+**Only the Registration Department takes cash** (permission
+`registrations.cash`, migration `identity/0010`). Coordinators confirm
+applications but do not see the cash button, and the API refuses them. A
+super admin can give `registrations.cash` to another role on the Roles screen.
+
+## Registering children, and groups
+
+Children (and any group) are registered by their **coordinator**, not through
+an application: whoever holds `events.manage` for their part of the church
+(province, regional or national coordinator). A parish leader asks their
+province coordinator. The event must have **group registration** ticked (under
+*Who registers*), alongside *People can apply themselves* if it takes both.
+
+1. **Make the group**: app → Teacher tools → *Groups* → *New group*, then
+   choose the event (Console → Events → *Groups* on the web). Say how many boys and girls, a
+   contact email and phone, and tick that parents have consented. Each seat
+   gets a ticket number and a claim code.
+2. **Name the children**: on the group, *Names on seats*: each child's name,
+   age, and a parent's name and phone. A child's seat is never claimed; the
+   desk and the door find it by ticket number or name, and the desk shows
+   **Call parent** with the parent's number. Once a parent is on a seat, its
+   claim code is no longer shown or shared, and the seat cannot be claimed.
+   The ticket sheet (Copy, Share, Tickets CSV/PDF) is still there for a group
+   of children: it lists their ticket numbers and names. Older teens with phones can claim
+   their own seat with its code instead.
+3. **Pay for the group once**: online, by a bank-transfer receipt (manual
+   events), or **in cash at the venue**: the Registration Department presses
+   **Group GRP-… paid ₦… in cash** on any seat of the group. The full balance
+   is required; every seat is then paid and confirmed at once (one `CASH-GRP-…`
+   payment, counted with the cash in reconciliation).
+   Cash is refused (for a group or one person) while a transfer receipt for it
+   is waiting to be checked: verify or reject the receipt first, so the money is
+   never counted twice.
+   Cash is also refused while an **online checkout** for the same money was
+   opened in the last 30 minutes (it may still be paid); the message says when
+   to try again. A checkout Squad says was paid is recorded first, and then
+   nothing is owed. Older open checkouts are cancelled when the cash is taken;
+   if one is paid online after all, it is recorded with `late_after_cash` in
+   its metadata and logged as an error: refund it, nothing is settled twice.
+4. **Check in** each child at the door or on the desk, as usual.
+
+Group seats are not applications: nobody has to confirm them, and they appear
+on the desk under the coordinator's province, marked *Group GRP-…*. A single
+child seat cannot be paid for on its own: the money goes against the group.
+
 ## Push notifications
 
 | When | Who gets a push |
@@ -97,7 +142,8 @@ region or nationally.
   already full). Each event shows how many are coming, how many are waiting to
   be confirmed, guests, boys and girls, paid and checked in, and where people
   come from; then the people, with **Confirm application** / **Decline**,
-  **Paid in cash** and **Check in** as separate buttons.
+  **Paid in cash** (registration department only) and **Check in** as separate
+  buttons.
 - **On the web**: Console → **Registration desk**. The same, as a table, with
   **Download spreadsheet** (a CSV of exactly the list on screen).
 
@@ -108,14 +154,37 @@ GET  /api/v1/events/desk/events/                    upcoming events, each with t
 GET  /api/v1/events/desk/events/<id>/               one event: totals, by_province, can_approve, can_check_in, whole_event
 GET  /api/v1/events/desk/registrations/?event=<id>  people; show=awaiting|coming|confirmed|owing|checked_in|guests|declined|applied, search=, province=, gender=
 GET  /api/v1/events/desk/registrations/export/?event=<id>   the same, as CSV
-POST /api/v1/events/desk/registrations/<id>/approve/        {"paid_cash": true, "amount": "15000"} to take cash
+POST /api/v1/events/desk/registrations/<id>/approve/        {"paid_cash": true, "amount": "15000"} to take cash (registration department)
+POST /api/v1/events/desk/registrations/<id>/group-cash/     {"amount": "70000"}: a seat's whole group paid in cash (registration department)
 POST /api/v1/events/desk/registrations/<id>/checkin/        let them in (confirmed and paid only)
 POST /api/v1/events/desk/registrations/<id>/decline/        {"reason": "..."}
 ```
 
+## The "I'm attending" badge
+
+The card a teen makes from their ticket is now, by default, a **badge**: their
+photo on a white ID badge hanging from a lanyard, on deep crimson with gold
+sparkles. Along the top, the **RCCG seal**, the **Faith Tribe** logo and the
+**DTCE Junior Church Global** logo on gold-rimmed medallions, with the region
+under them. Beside the badge: "I'll be" in script, **ATTENDING** in yellow, the
+event's name in white, its theme, and a line inviting friends. Under it all,
+the **date**, the **venue and time**, and the event's link. The badge shows the
+teen's first name and their parish (or "Guest", or "Leader").
+
+Drawn by `backend/events/coming_badge.py`. Fonts: **Montserrat** and
+**Sacramento**, both under the SIL Open Font License (licences in
+`backend/events/assets/OFL-*.txt`), so they ship with the app. If the church
+licenses other fonts, put the files on the server under the names listed in
+`_SCRIPT_CHOICES` / `_BOLD_CHOICES` in that file; they are used instead and are
+never committed. The logos are `rccg-seal.png`, `faith-tribe-logo.png` and
+`dtce-global-logo.png` in the same folder.
+
+The teen can still pick the **Poster** or **Simple** design, the words, the
+colour (red is new) and the size.
+
 ## The "I will be attending" poster
 
-The card a teen makes from their ticket is now, by default, a **poster** in
+The **poster** design is in
 the style of a programme flier: a glowing background (the event's flier
 blurred into it, when there is one), the Faith Tribe logo and the region, the
 event's **theme** in gold, the teen's photo in a dark frame, an **"I WILL BE /

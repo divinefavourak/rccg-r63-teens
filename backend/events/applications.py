@@ -127,6 +127,15 @@ def sees_whole_event(user, event, code=Perm.REGISTRATIONS_VIEW):
     return has_permission(user, code, event.scope_node)
 
 
+def can_take_cash(user, event):
+    """
+    May `user` take money in cash for `event` at the venue? The Registration
+    Department (or whoever else is given `registrations.cash`) where the event
+    is held, or above it. Coordinators confirm applications but do not take money.
+    """
+    return sees_whole_event(user, event, Perm.REGISTRATIONS_CASH)
+
+
 def can_decide(user, registration):
     """May `user` confirm or decline this application?"""
     if not user or not user.is_authenticated:
@@ -251,8 +260,33 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
 
     Returns the registration. Raises `ApplicationError` with the reason it cannot.
     """
+    from payments import cash as cash_rules
+    from payments.models import Payment
+
+    if paid_cash:
+        # Asked first, so someone who may not take cash cannot set off the
+        # gateway work below.
+        if not can_take_cash(user, registration.event):
+            raise ApplicationError(
+                'Only the registration department takes payment in cash at the venue.')
+        # A checkout they already paid is recorded first; then nothing is owed.
+        cash_rules.settle_open_checkouts(Payment.objects.filter(registration=registration))
     with transaction.atomic():
+        if paid_cash:
+            # Payments before the registration: the order a gateway success
+            # takes them in (`services._complete`), so the two cannot deadlock.
+            try:
+                cash_rules.retire_checkouts(
+                    Payment.objects.filter(registration=registration), user)
+            except cash_rules.CashRefused as exc:
+                raise ApplicationError(str(exc))
         registration = _locked(registration)
+        if paid_cash:
+            try:
+                cash_rules.refuse_new_checkouts(
+                    Payment.objects.filter(registration=registration))
+            except cash_rules.CashRefused as exc:
+                raise ApplicationError(str(exc))
         if registration.status == Status.CANCELLED:
             raise ApplicationError('This application was withdrawn or cancelled.')
         awaiting = registration.approval_status == Approval.AWAITING
@@ -266,6 +300,14 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             if registration.approval_status == Approval.APPROVED:
                 return registration
             raise ApplicationError('This is not an application waiting to be confirmed.')
+        if paid_cash and not can_take_cash(user, registration.event):
+            raise ApplicationError(
+                'Only the registration department takes payment in cash at the venue.')
+        if paid_cash and registration.receipts.filter(status='submitted').exists():
+            # Verifying that receipt later would record the money a second time.
+            raise ApplicationError(
+                'A transfer receipt for this ticket is waiting to be checked. Verify or '
+                'reject it first, then take cash for what is still owed.')
         if paid_cash and registration.batch_id:
             raise ApplicationError(
                 'This place is part of a coordinator’s group. Take the money against the '
@@ -287,6 +329,8 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             already = registration.amount_paid or 0
             outstanding = max(charge - already, 0)
             received = amount if amount is not None else outstanding
+            if received >= cash_rules.MAX_CASH:
+                raise ApplicationError('That is more than one cash payment can record.')
             if received < outstanding:
                 # Part of the money is not the ticket: marking it paid would
                 # let them in and hide what is still owed.
