@@ -203,6 +203,13 @@ export const Registrations = () => {
       setDeclining(null);
       setPaying(null);
       setReason('');
+      // Cash for a group settles seats on every page at once, so several
+      // pages can empty: start again from the first, and reload every page.
+      if (action === 'group_cash') {
+        setPage(1);
+        refresh();
+        return;
+      }
       // Whether the row leaves this list depends on the filter, so ask the
       // server: if this page no longer exists, go back one rather than show
       // an error for a page that has emptied.
@@ -217,9 +224,6 @@ export const Registrations = () => {
           return;
         }
       }
-      // Cash for a group settles seats on every page, not only this one:
-      // `refresh` reloads every cached page of the list.
-      if (action === 'group_cash' && page > 1) setPage(1);
       refresh();
     } catch (error) {
       setFailure(errorText(error));

@@ -220,7 +220,9 @@ export default function GroupScreen() {
   const free = Number(data.amount_due) === 0;
   const seats = data.seats.filter((s) => s.status !== 'cancelled');
   const claimed = seats.filter((s) => s.claimed).length;
-  const hasCodes = seats.some((s) => !!s.claim_code);
+  // The coordinators' ticket sheet: a group of children has no codes to show
+  // (their seats are never claimed) but still has ticket numbers to share.
+  const hasCodes = data.can_share_tickets ?? seats.some((s) => !!s.claim_code);
   const owes = !free && Number(data.balance) > 0 && data.status !== 'cancelled';
   const ready = data.status === 'paid' || (free && data.status !== 'cancelled');
   const unclaimed = seats.filter((s) => !s.claimed && s.claim_code).length;
@@ -346,7 +348,7 @@ export default function GroupScreen() {
         {hasCodes && (
           <View className="flex-row gap-3">
             <Button
-              label="Copy all codes"
+              label={unclaimed > 0 ? 'Copy all codes' : 'Copy ticket list'}
               variant={ready ? 'primary' : 'secondary'}
               onPress={() => copy(ticketSheet(data), 'all')}
               className="flex-1"

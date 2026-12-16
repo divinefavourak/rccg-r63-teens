@@ -525,11 +525,17 @@ def _when_where(card, layout, event, centre_x, date_y):
     date = ' '.join(date_lines(event))
     font = _fit(date, WIDTH - 2 * _MARGIN, layout.date_size, 36, 800)
     draw.text((centre_x, date_y), date, font=font, fill=_WHITE, anchor='mm')
-    detail = ' · '.join(part for part in (venue_text(event), ' '.join(time_lines(event))) if part)
     small = _bold(int(layout.date_size * 0.42), 600)
+    # Only the venue is shortened to fit: the start time always shows whole.
+    venue, when = venue_text(event), ' '.join(time_lines(event))
+    room = WIDTH - 2 * _MARGIN
+    if venue and when:
+        room -= int(small.getlength(f' · {when}'))
+        detail = f'{_ellipsize(venue, small, room)} · {when}' if room > 80 else when
+    else:
+        detail = _ellipsize(venue or when, small, room)
     top = date_y + int(font.size * 0.62) + 14
-    draw.text((centre_x, top), _ellipsize(detail, small, WIDTH - 2 * _MARGIN), font=small,
-              fill=(255, 255, 255, 225), anchor='mt')
+    draw.text((centre_x, top), detail, font=small, fill=(255, 255, 255, 225), anchor='mt')
     return top + small.size
 
 

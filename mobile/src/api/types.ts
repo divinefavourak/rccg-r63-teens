@@ -1120,6 +1120,8 @@ export interface BatchDetail extends BatchRow {
   } | null;
   can_pay_online: boolean;
   can_send_receipt: boolean;
+  /** The group's coordinators: ticket numbers to share, with codes where a seat has one. */
+  can_share_tickets?: boolean;
 }
 
 /** `POST /events/batches/quote/`. */

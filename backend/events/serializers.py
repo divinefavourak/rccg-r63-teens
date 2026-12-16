@@ -1069,6 +1069,14 @@ class RegistrationBatchDetailSerializer(RegistrationBatchSerializer):
     can_cancel = serializers.SerializerMethodField()
     can_pay_online = serializers.SerializerMethodField()
     can_send_receipt = serializers.SerializerMethodField()
+    # The ticket sheet is the coordinators', whether or not any seat has a code
+    # to show: a group of children has none, and still needs its ticket numbers.
+    can_share_tickets = serializers.SerializerMethodField()
+
+    def get_can_share_tickets(self, obj):
+        from . import batches
+        request = self.context.get('request')
+        return bool(request and batches.can_manage(request.user, obj))
 
     def get_seats(self, obj):
         seats = obj.seats.select_related('bed', 'bed__hostel').exclude(
@@ -1117,6 +1125,7 @@ class RegistrationBatchDetailSerializer(RegistrationBatchSerializer):
         fields = RegistrationBatchSerializer.Meta.fields + [
             'notes', 'consent_attested', 'seats', 'receipts', 'bank_details',
             'can_resize', 'can_cancel', 'can_pay_online', 'can_send_receipt',
+            'can_share_tickets',
         ]
         read_only_fields = fields
 

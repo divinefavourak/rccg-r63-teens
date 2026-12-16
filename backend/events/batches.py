@@ -333,10 +333,17 @@ def name_seats(user, batch, rows):
     seat, which nobody claims, carries who to call. Returns
     `(updated, errors)`, the errors one per row that was not used.
     """
-    seats = {
-        s.registration_id.upper(): s
-        for s in batch.seats.exclude(status=Status.CANCELLED)
-    }
+    with transaction.atomic():
+        # Locked as `claim` locks a seat, so a teen claiming it while it is
+        # being named cannot end up with the child's details on their ticket.
+        seats = {
+            s.registration_id.upper(): s
+            for s in batch.seats.select_for_update(of=('self',)).exclude(status=Status.CANCELLED)
+        }
+        return _name_locked_seats(seats, rows)
+
+
+def _name_locked_seats(seats, rows):
     updated, errors = 0, []
     for index, row in enumerate(rows, start=1):
         ticket = str(row.get('registration_id') or '').strip().upper()
@@ -434,6 +441,12 @@ def take_cash(user, batch, amount=None):
         raise BatchError(str(exc))
     after = None
     with transaction.atomic():
+        # Payments before the group: the order a gateway success takes them in
+        # (`services._complete` then `refresh`), so the two cannot deadlock.
+        try:
+            cash_rules.retire_checkouts(Payment.objects.filter(batch=batch), user)
+        except cash_rules.CashRefused as exc:
+            raise BatchError(str(exc))
         batch = RegistrationBatch.objects.select_for_update().select_related('event').get(
             pk=batch.pk)
         if batch.status == BatchStatus.CANCELLED:
@@ -449,10 +462,6 @@ def take_cash(user, batch, amount=None):
             raise BatchError(
                 'A transfer receipt for this group is waiting to be checked. Verify or '
                 'reject it first, then take cash for what is still owed.')
-        try:
-            cash_rules.retire_checkouts(Payment.objects.filter(batch=batch), user)
-        except cash_rules.CashRefused as exc:
-            raise BatchError(str(exc))
         received = owed if amount is None else amount
         if received < owed:
             raise BatchError(

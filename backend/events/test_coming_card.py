@@ -205,6 +205,29 @@ class ComingCardTests(APITestCase):
                 self.assertLess(at['bottom'], at['foot_y'] - 20, (shape, phrase, at))
                 self.assertLessEqual(at['foot_y'], height - 24, (shape, phrase, at))
 
+    def test_a_long_venue_keeps_the_start_time(self):
+        from unittest import mock
+        from events import coming_badge
+        self.event.venue = ('The Redeemed Christian Church of God, Redemption Camp '
+                            'Auditorium, Kilometre 46 Lagos-Ibadan Expressway')
+        self.event.city = 'Lagos'
+        self.event.save()
+        drawn = []
+        real = coming_badge.ImageDraw.ImageDraw.text
+
+        def spy(draw, xy, text, *args, **kwargs):
+            drawn.append(text)
+            return real(draw, xy, text, *args, **kwargs)
+        with mock.patch.object(coming_badge.ImageDraw.ImageDraw, 'text', spy):
+            coming_badge.render(self.registration, phrase='coming', theme='red', shape='post',
+                                photo=None, link='')
+        from events.coming_poster import time_lines, venue_text
+        when = ' '.join(time_lines(self.event))
+        self.assertTrue(when)
+        line = next(t for t in drawn if t.startswith(venue_text(self.event)[:12]))
+        self.assertTrue(line.endswith(f' · {when}'), line)
+        self.assertIn('…', line)
+
     def test_the_badge_says_who_they_are(self):
         from events import coming_badge
         self.registration.attendee_parish = 'Rehoboth Parish'

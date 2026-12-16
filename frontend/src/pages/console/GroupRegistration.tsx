@@ -1088,9 +1088,9 @@ const GroupDetail = ({
   }
   const b = batch.data;
   const canChange = !readOnly && b.status !== 'cancelled';
-  // The server sends the codes only to the group's coordinators. Without them
-  // there is no ticket sheet to hand out, so neither is offered.
-  const showCodes = b.seats.some((s) => s.claim_code);
+  // The ticket sheet is for the group's coordinators. A group of children has
+  // no codes to show (a child's seat is never claimed) but still has tickets.
+  const showCodes = b.can_share_tickets ?? b.seats.some((s) => s.claim_code);
 
   const saveNames = async () => {
     if (!editing) return;

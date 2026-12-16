@@ -611,6 +611,14 @@ class ChildrenInAGroupTests(ApplicationTestCase):
         self.assertEqual(payment.status, Payment.Status.SUCCESS)
         self.assertTrue(payment.metadata['late_after_cash'])
 
+    def test_cash_asks_about_every_open_checkout(self):
+        for minutes in (40, 80, 120, 160, 200, 240, 280):
+            self.open_checkout(minutes_ago=minutes)
+        with mock.patch('payments.registrations.check', return_value=False) as check:
+            response = self.take_group_cash()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(check.call_count, 7)
+
     @override_settings(SQUAD_SECRET_KEY='sandbox_sk_dummy')
     def test_a_checkout_already_paid_is_recorded_before_cash(self):
         from payments.models import Payment

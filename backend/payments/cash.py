@@ -35,9 +35,13 @@ class CashRefused(Exception):
 
 
 def settle_open_checkouts(payments):
-    """Ask Squad about the open checkouts among `payments`. Call outside any lock."""
+    """
+    Ask Squad about every open checkout among `payments`. Call outside any
+    lock. All of them, not the latest few: any one left unasked would be
+    cancelled by `retire_checkouts` while it may already be paid.
+    """
     open_ones = (payments.filter(status=Payment.Status.PENDING)
-                 .exclude(authorization_url='').order_by('-initiated_at')[:5])
+                 .exclude(authorization_url='').order_by('-initiated_at'))
     for payment in open_ones:
         registrations.check(payment)
 
@@ -46,7 +50,8 @@ def retire_checkouts(payments, user):
     """
     Refuse cash while a checkout among `payments` may still be paid; cancel the
     rest as replaced by cash. Call inside the transaction that records the cash,
-    with what they pay for locked.
+    before locking what they pay for: payments first, then the registration or
+    group, as a gateway success does.
     """
     now = timezone.now()
     pending = payments.select_for_update().filter(status=Payment.Status.PENDING)

@@ -264,9 +264,22 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
     from payments.models import Payment
 
     if paid_cash:
+        # Asked first, so someone who may not take cash cannot set off the
+        # gateway work below.
+        if not can_take_cash(user, registration.event):
+            raise ApplicationError(
+                'Only the registration department takes payment in cash at the venue.')
         # A checkout they already paid is recorded first; then nothing is owed.
         cash_rules.settle_open_checkouts(Payment.objects.filter(registration=registration))
     with transaction.atomic():
+        if paid_cash:
+            # Payments before the registration: the order a gateway success
+            # takes them in (`services._complete`), so the two cannot deadlock.
+            try:
+                cash_rules.retire_checkouts(
+                    Payment.objects.filter(registration=registration), user)
+            except cash_rules.CashRefused as exc:
+                raise ApplicationError(str(exc))
         registration = _locked(registration)
         if registration.status == Status.CANCELLED:
             raise ApplicationError('This application was withdrawn or cancelled.')
@@ -309,10 +322,6 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             charge = registration.amount_due or registration.event.price or 0
             already = registration.amount_paid or 0
             outstanding = max(charge - already, 0)
-            try:
-                cash_rules.retire_checkouts(Payment.objects.filter(registration=registration), user)
-            except cash_rules.CashRefused as exc:
-                raise ApplicationError(str(exc))
             received = amount if amount is not None else outstanding
             if received >= cash_rules.MAX_CASH:
                 raise ApplicationError('That is more than one cash payment can record.')

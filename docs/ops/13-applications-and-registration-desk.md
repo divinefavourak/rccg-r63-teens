@@ -55,15 +55,17 @@ an application: whoever holds `events.manage` for their part of the church
 province coordinator. The event must have **group registration** ticked (under
 *Who registers*), alongside *People can apply themselves* if it takes both.
 
-1. **Make the group**: app → Teacher tools → the event → *Register a group*
-   (Console → Events → *Groups* on the web). Say how many boys and girls, a
+1. **Make the group**: app → Teacher tools → *Groups* → *New group*, then
+   choose the event (Console → Events → *Groups* on the web). Say how many boys and girls, a
    contact email and phone, and tick that parents have consented. Each seat
    gets a ticket number and a claim code.
 2. **Name the children**: on the group, *Names on seats*: each child's name,
    age, and a parent's name and phone. A child's seat is never claimed; the
    desk and the door find it by ticket number or name, and the desk shows
    **Call parent** with the parent's number. Once a parent is on a seat, its
-   claim code is no longer shown or shared, and the seat cannot be claimed. Older teens with phones can claim
+   claim code is no longer shown or shared, and the seat cannot be claimed.
+   The ticket sheet (Copy, Share, Tickets CSV/PDF) is still there for a group
+   of children: it lists their ticket numbers and names. Older teens with phones can claim
    their own seat with its code instead.
 3. **Pay for the group once**: online, by a bank-transfer receipt (manual
    events), or **in cash at the venue**: the Registration Department presses

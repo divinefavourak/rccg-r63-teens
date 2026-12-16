@@ -664,7 +664,10 @@ export function useNameSeat(id: string | undefined) {
       if (!result.updated) throw new Error(result.errors[0]?.error ?? 'That seat could not be named.');
       return result.batch;
     },
-    onSuccess: (batch) => {
+    onSuccess: async (batch) => {
+      // A refresh already on its way would land after this and put the old
+      // names back: stop it before writing what the server just returned.
+      await qc.cancelQueries({ queryKey: keys.batch(batch.id) });
       qc.setQueryData(keys.batch(batch.id), batch);
       qc.invalidateQueries({ queryKey: ['console', 'desk'] });
     },

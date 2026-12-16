@@ -263,7 +263,7 @@ export default function DeskEventScreen() {
               busy={decide.isPending && decide.variables?.id === person.id}
               onApprove={() => act(person, 'approve')}
               onCheckIn={() => act(person, 'checkin')}
-              canTakeGroupCash={tools.decide && !!person.can_take_group_cash}
+              canTakeGroupCash={!!person.can_take_group_cash}
               onCash={() => {
                 setFailed(null);
                 setForGroup(false);
