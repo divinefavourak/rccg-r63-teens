@@ -314,6 +314,17 @@ def cancel(user, batch, reason=''):
         return batch
 
 
+def is_child_seat(seat):
+    """
+    A seat the coordinator gave a child: named with a parent to call, and not
+    claimed. Checked in at the desk by name; its code is not handed out and a
+    claim with it is refused. Clearing the parent's details makes it a
+    teen's seat again.
+    """
+    return not seat.claimed_at and bool(
+        (seat.guardian_name or '').strip() or (seat.guardian_phone or '').strip())
+
+
 def name_seats(user, batch, rows):
     """
     Put names on seats before the teens claim them, for the ticket sheet and
@@ -347,13 +358,14 @@ def name_seats(user, batch, rows):
         if phone:
             seat.attendee_phone = phone
         fields = ['attendee_name', 'attendee_phone', 'updated_at']
-        age = row.get('age')
-        if age is not None:
-            seat.attendee_age = age
+        # A field left out is kept; one sent empty (or an age of null) is cleared,
+        # so a seat named for a child by mistake can be given back to a teen.
+        if 'age' in row:
+            seat.attendee_age = row.get('age')
             fields.append('attendee_age')
         for key in ('guardian_name', 'guardian_phone'):
-            value = str(row.get(key) or '').strip()
-            if value:
+            if key in row:
+                value = str(row.get(key) or '').strip()
                 setattr(seat, key, value[:255 if key == 'guardian_name' else 20])
                 fields.append(key)
         seat.save(update_fields=fields)
@@ -407,12 +419,19 @@ def take_cash(user, batch, amount=None):
     """
     import uuid
 
+    from payments import cash as cash_rules
     from payments.models import Payment
 
     from . import applications
 
     if not applications.can_take_cash(user, batch.event):
         raise BatchError('Only the registration department takes payment in cash at the venue.')
+    # Asked of the gateway before any lock: a checkout the coordinator already
+    # paid is recorded, and the cash then refused as nothing is owed.
+    try:
+        cash_rules.settle_open_checkouts(Payment.objects.filter(batch=batch))
+    except cash_rules.CashRefused as exc:
+        raise BatchError(str(exc))
     after = None
     with transaction.atomic():
         batch = RegistrationBatch.objects.select_for_update().select_related('event').get(
@@ -430,10 +449,18 @@ def take_cash(user, batch, amount=None):
             raise BatchError(
                 'A transfer receipt for this group is waiting to be checked. Verify or '
                 'reject it first, then take cash for what is still owed.')
+        try:
+            cash_rules.retire_checkouts(Payment.objects.filter(batch=batch), user)
+        except cash_rules.CashRefused as exc:
+            raise BatchError(str(exc))
         received = owed if amount is None else amount
         if received < owed:
             raise BatchError(
                 f'The group owes ₦{owed:,.0f}. Take the full amount before marking it paid.')
+        if received >= cash_rules.MAX_CASH:
+            raise BatchError(
+                'That is more than one cash payment can record. Split it with the '
+                'finance team, or take a transfer instead.')
         who = user.get_full_name() or user.username
         Payment.objects.create(
             reference=f'CASH-{batch.reference}-{uuid.uuid4().hex[:6].upper()}',
@@ -538,6 +565,12 @@ def claim(user, ticket, code):
             raise BatchError('This seat has already been claimed. Ask your coordinator.')
         if seat.status == Status.CANCELLED:
             raise BatchError('This seat was cancelled. Ask your coordinator.')
+        if is_child_seat(seat):
+            # The desk knows this seat by the child's name and calls the parent
+            # on it: a claim would put someone else in their place.
+            raise BatchError(
+                'This seat is kept for a child your coordinator registered. '
+                'Ask them for your own code.')
         if user.email and EventRegistration.objects.filter(
                 event=seat.event, attendee_email__iexact=user.email).exists():
             raise BatchError('You already have a ticket for this event.')

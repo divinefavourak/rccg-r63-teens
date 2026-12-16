@@ -254,6 +254,12 @@ def submit(user, target, *, amount, paid_on, file, payer_name='', bank_reference
     digest, content_type = validate_file(file)
 
     with transaction.atomic():
+        # Asked again under the lock that cash at the venue also takes, so a
+        # receipt and cash for the same money cannot both get in.
+        target = type(target).objects.select_for_update().get(pk=target.pk)
+        why = submit_refusal(target)
+        if why:
+            raise ReceiptError(why)
         receipt = PaymentReceipt.objects.create(
             batch=target if isinstance(target, RegistrationBatch) else None,
             registration=target if isinstance(target, EventRegistration) else None,

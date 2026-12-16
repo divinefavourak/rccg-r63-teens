@@ -260,6 +260,12 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
 
     Returns the registration. Raises `ApplicationError` with the reason it cannot.
     """
+    from payments import cash as cash_rules
+    from payments.models import Payment
+
+    if paid_cash:
+        # A checkout they already paid is recorded first; then nothing is owed.
+        cash_rules.settle_open_checkouts(Payment.objects.filter(registration=registration))
     with transaction.atomic():
         registration = _locked(registration)
         if registration.status == Status.CANCELLED:
@@ -303,7 +309,13 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             charge = registration.amount_due or registration.event.price or 0
             already = registration.amount_paid or 0
             outstanding = max(charge - already, 0)
+            try:
+                cash_rules.retire_checkouts(Payment.objects.filter(registration=registration), user)
+            except cash_rules.CashRefused as exc:
+                raise ApplicationError(str(exc))
             received = amount if amount is not None else outstanding
+            if received >= cash_rules.MAX_CASH:
+                raise ApplicationError('That is more than one cash payment can record.')
             if received < outstanding:
                 # Part of the money is not the ticket: marking it paid would
                 # let them in and hide what is still owed.

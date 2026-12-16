@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, RefreshControl, ScrollView, Share, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -75,8 +75,12 @@ export default function GroupScreen() {
   const [naming, setNaming] = useState<Seat | null>(null);
   const [draft, setDraft] = useState({ name: '', age: '', guardian_name: '', guardian_phone: '' });
   const [nameError, setNameError] = useState<string | null>(null);
+  // Which opening of the sheet a save belongs to: one that finishes after the
+  // sheet was closed, or opened for another seat, must not close or touch it.
+  const namingSession = useRef(0);
 
   const openNaming = useCallback((seat: Seat) => {
+    namingSession.current += 1;
     setNameError(null);
     setDraft({
       name: named(seat) ? seat.attendee_name : '',
@@ -94,19 +98,29 @@ export default function GroupScreen() {
     if (!name) return setNameError('Type the child’s name.');
     if (age && !/^\d{1,2}$/.test(age)) return setNameError('Type the age in years, for example 9.');
     setNameError(null);
+    const session = namingSession.current;
     try {
       await nameSeat.mutateAsync({
         registration_id: naming.registration_id,
         name,
-        ...(age ? { age: Number(age) } : {}),
+        // Cleared means cleared: null tells the server to forget the age.
+        age: age ? Number(age) : null,
         guardian_name: draft.guardian_name.trim(),
         guardian_phone: draft.guardian_phone.trim(),
       });
-      setNaming(null);
+      if (session === namingSession.current) setNaming(null);
     } catch (err) {
+      if (session !== namingSession.current) return;
       setNameError(err instanceof Error ? err.message : 'That did not go through. Please try again.');
     }
   }, [naming, draft, nameSeat]);
+
+  // Not while a save is on its way: it would land on a sheet already gone.
+  const closeNaming = useCallback(() => {
+    if (nameSeat.isPending) return;
+    namingSession.current += 1;
+    setNaming(null);
+  }, [nameSeat.isPending]);
   // What was just copied, said for a moment in a toast: "all" or a ticket number.
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -370,8 +384,13 @@ export default function GroupScreen() {
         </Text>
       </ScrollView>
 
-      <Sheet visible={!!naming} onClose={() => setNaming(null)}>
-        <View className="w-full gap-3 pb-2 pt-2">
+      <Sheet visible={!!naming} onClose={closeNaming}>
+        {/* Scrolls, so Save stays reachable above the keyboard on a small phone. */}
+        <ScrollView
+          className="w-full"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: 12, paddingTop: 8, paddingBottom: 8 }}
+        >
           <Text accessibilityRole="header" className="font-ui-b text-[20px] leading-7 text-ink-1">
             Who is on {naming?.registration_id}?
           </Text>
@@ -402,8 +421,14 @@ export default function GroupScreen() {
             keyboardType="phone-pad"
           />
           <Button label="Save" onPress={saveName} loading={nameSeat.isPending} className="w-full" />
-          <Button label="Cancel" variant="tertiary" onPress={() => setNaming(null)} className="w-full" />
-        </View>
+          <Button
+            label="Cancel"
+            variant="tertiary"
+            onPress={closeNaming}
+            disabled={nameSeat.isPending}
+            className="w-full"
+          />
+        </ScrollView>
       </Sheet>
     </View>
   );

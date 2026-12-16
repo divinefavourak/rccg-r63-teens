@@ -1008,7 +1008,10 @@ class BatchSeatSerializer(serializers.ModelSerializer):
         data = super().to_representation(obj)
         # The code is what proves a seat is yours. Only the group's
         # coordinators see it, not someone who can only check its payments.
-        if not self.context.get('show_claim_codes'):
+        # A child's seat is kept by the coordinator: its code is not handed
+        # out, and `batches.claim` refuses it.
+        from . import batches
+        if not self.context.get('show_claim_codes') or batches.is_child_seat(obj):
             data.pop('claim_code', None)
         return data
 

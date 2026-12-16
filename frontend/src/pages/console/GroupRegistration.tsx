@@ -1106,10 +1106,13 @@ const GroupDetail = ({
           const kept = seat && !isPlaceholder(seat.attendee_name) ? seat.attendee_name : '';
           const name = (change.name ?? kept).trim();
           const years = change.age === undefined ? undefined : Number.parseInt(change.age, 10);
+          // An age cleared is sent as null, so the server forgets it.
+          const age =
+            change.age === undefined ? {} : change.age.trim() === '' ? { age: null } : Number.isFinite(years) ? { age: years } : {};
           return {
             registration_id,
             name,
-            ...(years !== undefined && Number.isFinite(years) ? { age: years } : {}),
+            ...age,
             ...(change.guardian_name !== undefined ? { guardian_name: change.guardian_name.trim() } : {}),
             ...(change.guardian_phone !== undefined ? { guardian_phone: change.guardian_phone.trim() } : {}),
           };

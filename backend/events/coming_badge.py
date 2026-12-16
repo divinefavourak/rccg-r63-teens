@@ -456,7 +456,10 @@ def _rich_lines(parts, font, bold_font, max_width):
     return lines
 
 
-def _words(card, layout, event, phrase_words, left):
+def _words(card, layout, event, phrase_words, left, limit):
+    """The phrase, the event's name, its theme and the message. Nothing after
+    the name goes below `limit`: what does not fit is left out, so the date
+    and the link under it always have their room."""
     from .coming_card import _clean, _wrap
     draw = ImageDraw.Draw(card, 'RGBA')
     script_text, word = phrase_words
@@ -491,13 +494,19 @@ def _words(card, layout, event, phrase_words, left):
         y += 10
         theme_font = _bold(int(layout.message * 1.05), 700)
         for line in _wrap(f'Theme: {theme}', theme_font, width, 2):
+            if y + int(theme_font.size * 1.3) > limit:
+                break
             draw.text((left, y), line, font=theme_font, fill=_YELLOW, anchor='lt')
             y += int(theme_font.size * 1.3)
 
     # A few words to bring a friend, with our name in bold.
-    y += int(layout.message * 2.1)
     plain, strong = _bold(layout.message, 500), _bold(layout.message, 800)
-    for line in _rich_lines(MESSAGE, plain, strong, width):
+    message = _rich_lines(MESSAGE, plain, strong, width)
+    # All of it or none of it: half an invitation reads as a mistake.
+    if y + int(layout.message * 2.1) + len(message) * int(layout.message * 1.34) > limit:
+        return y
+    y += int(layout.message * 2.1)
+    for line in message:
         x = left
         for word, is_bold in line:
             font = strong if is_bold else plain
@@ -560,8 +569,14 @@ def render(registration, *, phrase, theme, shape, photo, link):
     # From the top edge: on a status the app's bar covers the end of it.
     _lanyard(card, palette, -10, bx + bw // 2, by + 33)
 
+    # Room kept at the bottom for the date, the venue under it and the link.
+    date_font = layout.date_size
+    under_date = int(date_font * 0.62) + 14 + int(date_font * 0.42)
+    foot_room = 80 if link else 24
+    limit = layout.height - foot_room - under_date - int(date_font * 0.7) - 80
+
     left = bx + bw + 44
-    text_end = _words(card, layout, event, phrase_words, left)
+    text_end = _words(card, layout, event, phrase_words, left, limit)
     _line_art(card, (left, text_end + 10, WIDTH - _MARGIN, text_end + 70), (255, 255, 255))
 
     # Gold sparkles where the flier would have its ornaments.
@@ -572,6 +587,9 @@ def render(registration, *, phrase, theme, shape, photo, link):
     lowest = max(by + bh + 30, text_end + 80)
     date_y = max(layout.date_y, lowest + int(layout.date_size * 0.7))
     bottom = _when_where(card, layout, event, WIDTH // 2, date_y)
+    foot_y = min(max(layout.foot_y, bottom + 50), layout.height - 24)
+    card.info['badge_layout'] = {'text_end': text_end, 'date_y': date_y,
+                                 'bottom': bottom, 'foot_y': foot_y}
 
     if link:
         shown = link.split('://', 1)[-1].rstrip('/')
@@ -579,7 +597,7 @@ def render(registration, *, phrase, theme, shape, photo, link):
             shown = shown[4:]
         foot = _bold(26, 600)
         ImageDraw.Draw(card).text(
-            (WIDTH // 2, max(layout.foot_y, bottom + 50)), _ellipsize(shown, foot, WIDTH - 2 * _MARGIN),
+            (WIDTH // 2, foot_y), _ellipsize(shown, foot, WIDTH - 2 * _MARGIN),
             font=foot, fill=_WHITE, anchor='mm')
     return card
 

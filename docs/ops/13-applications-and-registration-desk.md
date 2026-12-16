@@ -62,7 +62,8 @@ province coordinator. The event must have **group registration** ticked (under
 2. **Name the children**: on the group, *Names on seats*: each child's name,
    age, and a parent's name and phone. A child's seat is never claimed; the
    desk and the door find it by ticket number or name, and the desk shows
-   **Call parent** with the parent's number. Older teens with phones can claim
+   **Call parent** with the parent's number. Once a parent is on a seat, its
+   claim code is no longer shown or shared, and the seat cannot be claimed. Older teens with phones can claim
    their own seat with its code instead.
 3. **Pay for the group once**: online, by a bank-transfer receipt (manual
    events), or **in cash at the venue**: the Registration Department presses
@@ -72,6 +73,12 @@ province coordinator. The event must have **group registration** ticked (under
    Cash is refused (for a group or one person) while a transfer receipt for it
    is waiting to be checked: verify or reject the receipt first, so the money is
    never counted twice.
+   Cash is also refused while an **online checkout** for the same money was
+   opened in the last 30 minutes (it may still be paid); the message says when
+   to try again. A checkout Squad says was paid is recorded first, and then
+   nothing is owed. Older open checkouts are cancelled when the cash is taken;
+   if one is paid online after all, it is recorded with `late_after_cash` in
+   its metadata and logged as an error: refund it, nothing is settled twice.
 4. **Check in** each child at the door or on the desk, as usual.
 
 Group seats are not applications: nobody has to confirm them, and they appear

@@ -190,6 +190,21 @@ class ComingCardTests(APITestCase):
                                               shape=shape, design='badge', link='https://x.ng/e/a')
                     self.assertTrue(jpeg.startswith(b'\xff\xd8'), (phrase, theme, shape))
 
+    def test_a_long_badge_keeps_the_date_and_link_on_the_card(self):
+        from events import coming_badge
+        self.event.theme = 'Arise and Shine, for Your Light Has Come and the Glory of the Lord'
+        self.event.title = 'Teens Camp 2026'
+        self.event.save()
+        for shape in ('post', 'story'):
+            for phrase in coming_badge.WORDS:
+                image = coming_badge.render(self.registration, phrase=phrase, theme='red',
+                                            shape=shape, photo=None, link='https://x.ng/e/a')
+                at = image.info['badge_layout']
+                height = coming_badge.LAYOUTS[shape].height
+                self.assertLess(at['text_end'] + 80, at['date_y'], (shape, phrase, at))
+                self.assertLess(at['bottom'], at['foot_y'] - 20, (shape, phrase, at))
+                self.assertLessEqual(at['foot_y'], height - 24, (shape, phrase, at))
+
     def test_the_badge_says_who_they_are(self):
         from events import coming_badge
         self.registration.attendee_parish = 'Rehoboth Parish'

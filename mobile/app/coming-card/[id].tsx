@@ -343,7 +343,7 @@ export default function ComingCardScreen() {
 
         <View className="gap-2">
           <Text className="font-ui-sb text-[14px] leading-5 text-ink-2">Colour</Text>
-          <View accessibilityRole="radiogroup" className="flex-row gap-3">
+          <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-3">
             {THEMES.map((option) => {
               const selected = option.value === theme;
               return (

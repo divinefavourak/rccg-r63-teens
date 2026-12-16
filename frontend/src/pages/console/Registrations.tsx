@@ -213,10 +213,13 @@ export const Registrations = () => {
           .catch((e: { response?: { status?: number } }) => e.response?.status ?? 0);
         if (status === 404) {
           setPage(page - 1);
-          queryClient.invalidateQueries({ queryKey: ['desk'] });
+          refresh();
           return;
         }
       }
+      // Cash for a group settles seats on every page, not only this one:
+      // `refresh` reloads every cached page of the list.
+      if (action === 'group_cash' && page > 1) setPage(1);
       refresh();
     } catch (error) {
       setFailure(errorText(error));
