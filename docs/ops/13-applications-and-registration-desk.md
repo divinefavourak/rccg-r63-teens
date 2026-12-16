@@ -148,9 +148,31 @@ POST /api/v1/events/desk/registrations/<id>/checkin/        let them in (confirm
 POST /api/v1/events/desk/registrations/<id>/decline/        {"reason": "..."}
 ```
 
+## The "I'm attending" badge
+
+The card a teen makes from their ticket is now, by default, a **badge**: their
+photo on a white ID badge hanging from a lanyard, on deep crimson with gold
+sparkles. Along the top, the **RCCG seal**, the **Faith Tribe** logo and the
+**DTCE Junior Church Global** logo on gold-rimmed medallions, with the region
+under them. Beside the badge: "I'll be" in script, **ATTENDING** in yellow, the
+event's name in white, its theme, and a line inviting friends. Under it all,
+the **date**, the **venue and time**, and the event's link. The badge shows the
+teen's first name and their parish (or "Guest", or "Leader").
+
+Drawn by `backend/events/coming_badge.py`. Fonts: **Montserrat** and
+**Sacramento**, both under the SIL Open Font License (licences in
+`backend/events/assets/OFL-*.txt`), so they ship with the app. If the church
+licenses other fonts, put the files on the server under the names listed in
+`_SCRIPT_CHOICES` / `_BOLD_CHOICES` in that file; they are used instead and are
+never committed. The logos are `rccg-seal.png`, `faith-tribe-logo.png` and
+`dtce-global-logo.png` in the same folder.
+
+The teen can still pick the **Poster** or **Simple** design, the words, the
+colour (red is new) and the size.
+
 ## The "I will be attending" poster
 
-The card a teen makes from their ticket is now, by default, a **poster** in
+The **poster** design is in
 the style of a programme flier: a glowing background (the event's flier
 blurred into it, when there is one), the Faith Tribe logo and the region, the
 event's **theme** in gold, the teen's photo in a dark frame, an **"I WILL BE /

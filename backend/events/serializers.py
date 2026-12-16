@@ -788,7 +788,8 @@ class ComingCardOptionsSerializer(serializers.Serializer):
 
     phrase = serializers.ChoiceField(
         choices=list(coming_card.PHRASES), required=False, default=coming_card.DEFAULT_PHRASE)
-    # Left out, each design uses its own: fire for the poster, green for classic.
+    # Left out, each design uses its own: crimson for the badge, fire for the
+    # poster, green for classic.
     theme = serializers.ChoiceField(
         choices=list(coming_card.THEMES), required=False, default=None, allow_null=True)
     design = serializers.ChoiceField(

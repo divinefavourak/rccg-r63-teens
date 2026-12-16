@@ -74,14 +74,15 @@ class ComingCardTests(APITestCase):
         self.assertEqual(response.data['share_url'], 'https://www.example.com/e/teens-camp')
         self.assertIn('Teens Camp 2026', response.data['share_text'])
         self.assertIn('https://www.example.com/e/teens-camp', response.data['share_text'])
-        # The poster, by default, with the words on it.
+        # The badge, by default, with the words on it.
         self.assertTrue(response.data['share_text'].startswith('I’ll be attending Teens Camp'))
         self.assertTrue(response.data['filename'].endswith('.jpg'))
         self.assertFalse(response.data['used_photo'])
 
     def test_a_post_is_four_by_five(self):
         response = self.client.post(
-            self.url(), {'shape': 'post', 'photo_source': 'upload', 'photo': photo((10, 20, 230))},
+            self.url(), {'shape': 'post', 'photo_source': 'upload', 'photo': photo((10, 20, 230)),
+                         'design': 'classic'},
             format='multipart')
 
         self.assertEqual(response.status_code, 200, response.data)
@@ -107,7 +108,8 @@ class ComingCardTests(APITestCase):
         self.event.theme = 'Transfiguration'
         self.event.save()
         response = self.client.post(
-            self.url(), {'photo_source': 'upload', 'photo': photo((10, 20, 230))},
+            self.url(), {'photo_source': 'upload', 'photo': photo((10, 20, 230)),
+                         'design': 'poster'},
             format='multipart')
         self.assertEqual(response.status_code, 200, response.data)
         card = decode(response.data['image']).convert('RGB')
@@ -155,12 +157,62 @@ class ComingCardTests(APITestCase):
             for theme in coming_card.THEMES:
                 response = self.client.post(
                     self.url(), {'phrase': phrase, 'theme': theme, 'shape': 'post',
-                                 'photo_source': 'none'}, format='json')
+                                 'photo_source': 'none', 'design': 'poster'}, format='json')
                 self.assertEqual(response.status_code, 200, (phrase, theme, response.data))
+
+    def test_the_badge_is_the_default_and_carries_the_photo(self):
+        from events import coming_badge
+        response = self.client.post(
+            self.url(), {'photo_source': 'upload', 'photo': photo((10, 20, 230))},
+            format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        card = decode(response.data['image']).convert('RGB')
+        self.assertEqual(card.size, (1080, 1920))
+        layout = coming_badge.LAYOUTS['story']
+        # The middle of the photo on the badge.
+        w = layout.badge_w
+        inside = (56 + 6 + w // 2, layout.badge_y + 70 + int(w * 1.39 * 0.33))
+        colour = card.getpixel(inside)
+        self.assertTrue(all(abs(a - b) < 20 for a, b in zip(colour, (10, 20, 230))), colour)
+        # Crimson around it, by default.
+        corner = card.getpixel((1060, 1900))
+        self.assertGreater(corner[0], corner[1] + 30, corner)
+
+    def test_every_phrase_colour_and_shape_draws_a_badge(self):
+        self.event.theme = 'Arise and Shine'
+        self.event.title = 'Regional Teenagers Annual Convention and Leadership Conference 2026'
+        self.event.save()
+        # Drawn directly: through the API this many would be throttled.
+        for phrase in coming_card.PHRASES:
+            for theme in coming_card.THEMES:
+                for shape in coming_card.LAYOUTS:
+                    jpeg = coming_card.render(self.registration, phrase=phrase, theme=theme,
+                                              shape=shape, design='badge', link='https://x.ng/e/a')
+                    self.assertTrue(jpeg.startswith(b'\xff\xd8'), (phrase, theme, shape))
+
+    def test_the_badge_says_who_they_are(self):
+        from events import coming_badge
+        self.registration.attendee_parish = 'Rehoboth Parish'
+        self.assertEqual(coming_badge.role_line(self.registration), 'Rehoboth Parish')
+        self.registration.is_guest = True
+        self.assertEqual(coming_badge.role_line(self.registration), 'Guest')
+        self.registration.is_guest = False
+        self.registration.attending_as_leader = True
+        self.assertEqual(coming_badge.role_line(self.registration), 'Leader')
+
+    def test_the_badge_uses_open_fonts_unless_licensed_ones_are_there(self):
+        from events import coming_badge
+        self.assertEqual(coming_badge._SCRIPT.name, 'sacramento.woff2')
+        self.assertEqual(coming_badge._BOLD.name, 'montserrat-var.woff2')
+        for licence in ('OFL-sacramento.txt', 'OFL-montserrat.txt'):
+            self.assertTrue((coming_badge._ASSETS / licence).exists(), licence)
+        # The three seals along the top.
+        for logo in (coming_badge._RCCG, coming_badge._LOGO, coming_badge._DTCE):
+            self.assertTrue(logo.exists(), logo)
 
     def test_an_uploaded_photo_is_used_and_not_kept(self):
         response = self.client.post(
-            self.url(), {'photo_source': 'upload', 'photo': photo((10, 20, 230))}, format='multipart')
+            self.url(), {'photo_source': 'upload', 'design': 'classic', 'photo': photo((10, 20, 230))}, format='multipart')
 
         self.assertEqual(response.status_code, 200, response.data)
         self.assertTrue(response.data['used_photo'])
@@ -175,7 +227,7 @@ class ComingCardTests(APITestCase):
         TeenProfile.objects.create(
             user=self.ada, gender='female', avatar=photo((240, 240, 0), name='ada.png', fmt='PNG'))
 
-        response = self.client.post(self.url(), {'photo_source': 'profile'}, format='json')
+        response = self.client.post(self.url(), {'photo_source': 'profile', 'design': 'classic'}, format='json')
 
         self.assertEqual(response.status_code, 200, response.data)
         self.assertTrue(response.data['used_photo'])

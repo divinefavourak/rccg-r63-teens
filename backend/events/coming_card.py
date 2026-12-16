@@ -11,9 +11,10 @@ the request; the card goes back in the answer. A teen who wants it again makes
 it again, which takes a moment.
 
 It comes in two shapes (`LAYOUTS`): full screen for a status or a story, the
-default, and 4:5 for a post in the Instagram feed. And in two designs
-(`DESIGNS`): the poster, the default, which looks like a programme flier
-(`coming_poster.py`), and the classic colour-block card drawn here.
+default, and 4:5 for a post in the Instagram feed. And in three designs
+(`DESIGNS`): the badge, the default, the teen's photo on an ID badge on a
+lanyard (`coming_badge.py`); the poster, which looks like a programme flier
+(`coming_poster.py`); and the classic colour-block card drawn here.
 """
 import base64
 import io
@@ -110,12 +111,13 @@ _CAPTIONS = {
 PHOTO_SOURCES = ('profile', 'upload', 'none')
 DEFAULT_PHRASE = 'attending'
 
-DESIGNS = ('poster', 'classic')
-DEFAULT_DESIGN = 'poster'
+DESIGNS = ('badge', 'poster', 'classic')
+DEFAULT_DESIGN = 'badge'
 
 # The app's colour-block cards (`mobile/global.css`, `--pop-*`). Text on every
 # one of them is `pop-on`, so each needs only its background.
 THEMES = {
+    'red': (230, 57, 70),
     'green': (16, 185, 129),
     'amber': (255, 200, 87),
     'violet': (185, 165, 255),
@@ -125,6 +127,8 @@ THEMES = {
 DEFAULT_THEME = 'green'
 # The poster glows like fire unless the teen picks another colour.
 DEFAULT_POSTER_THEME = 'amber'
+# The badge is deep crimson, like the flier it follows.
+DEFAULT_BADGE_THEME = 'red'
 
 _INK = (28, 25, 22)          # pop-on
 _WHITE = (255, 255, 255)
@@ -367,6 +371,12 @@ def render(registration, *, phrase=DEFAULT_PHRASE, theme=None, shape=DEFAULT_SHA
     can find it from a screenshot.
     """
     event = registration.event
+    if design == 'badge':
+        from . import coming_badge
+        image = coming_badge.render(
+            registration, phrase=phrase, theme=theme or DEFAULT_BADGE_THEME,
+            shape=shape if shape in LAYOUTS else DEFAULT_SHAPE, photo=photo, link=link)
+        return coming_badge.jpeg(image, _JPEG_QUALITY)
     if design == 'poster':
         from . import coming_poster
         image = coming_poster.render(

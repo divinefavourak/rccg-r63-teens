@@ -1155,9 +1155,9 @@ export interface ReceiptInput {
 /** What a coming card says at the top (`events/coming_card.py` PHRASES). */
 export type ComingCardPhrase = 'attending' | 'coming' | 'there';
 /** A poster like a programme flier, or the plain colour-block card. */
-export type ComingCardDesign = 'poster' | 'classic';
+export type ComingCardDesign = 'badge' | 'poster' | 'classic';
 /** The card's background, one of the app's colour-block colours. */
-export type ComingCardTheme = 'green' | 'amber' | 'violet' | 'pink' | 'sky';
+export type ComingCardTheme = 'red' | 'green' | 'amber' | 'violet' | 'pink' | 'sky';
 /** Full screen for a status or story (9:16), or 4:5 for a feed post. */
 export type ComingCardShape = 'story' | 'post';
 /** Whose face goes on it: the teen's own photo, one chosen for the card, or their initial. */
