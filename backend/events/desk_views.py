@@ -184,8 +184,9 @@ class DeskRegistrationsView(generics.ListAPIView):
                     'event', 'event__scope_node', 'node', 'batch',
                 ).filter(pk__in=[row['id'] for row in rows])
             }
+            waiting = _waiting_receipts(list(by_id.values()))
             for row in rows:
-                _actions(request.user, by_id.get(str(row['id'])), row)
+                _actions(request.user, by_id.get(str(row['id'])), row, waiting)
         return response
 
 
@@ -196,13 +197,27 @@ def _may_check_in(user, event):
     return checkin.checkable_events(user).filter(pk=event.pk).exists()
 
 
-def _actions(user, registration, row):
+def _waiting_receipts(registrations):
+    """The registrations and groups among these with a transfer receipt waiting to be checked."""
+    from payments.models import PaymentReceipt
+    regs = [r.pk for r in registrations]
+    groups = {r.batch_id for r in registrations if r.batch_id}
+    waiting = PaymentReceipt.objects.filter(status='submitted').filter(
+        Q(registration_id__in=regs) | Q(batch_id__in=groups)).values_list('registration_id', 'batch_id')
+    return ({r for r, _ in waiting if r}, {b for _, b in waiting if b})
+
+
+def _actions(user, registration, row, waiting=None):
     """What the desk may do with this person: `can_decide`, `can_take_cash`, `can_check_in`."""
     if registration is None:
         row.update(can_decide=False, can_take_cash=False, can_check_in=False,
                    group_balance=None, can_take_group_cash=False)
         return row
     decides = applications.can_decide(user, registration)
+    # Cash is not taken while a transfer receipt waits: it would be counted twice.
+    if waiting is None:
+        waiting = _waiting_receipts([registration])
+    waiting_regs, waiting_batches = waiting
     live = registration.status in (EventRegistration.Status.PENDING,
                                    EventRegistration.Status.CONFIRMED)
     owes = (not registration.event.is_free
@@ -210,6 +225,7 @@ def _actions(user, registration, row):
     row['can_decide'] = bool(decides and registration.awaiting_approval)
     row['can_take_cash'] = bool(
         decides and live and owes and not registration.batch_id
+        and registration.pk not in waiting_regs
         and applications.can_take_cash(user, registration.event)
         and registration.status != EventRegistration.Status.WAITLISTED)
     # A group's seats are paid for together: the group's balance, and whether
@@ -220,7 +236,8 @@ def _actions(user, registration, row):
                                              RegistrationBatch.Status.CANCELLED) and batch.balance > 0)
     row['group_balance'] = str(batch.balance) if owes_group else None
     row['can_take_group_cash'] = bool(
-        owes_group and applications.can_take_cash(user, registration.event))
+        owes_group and batch.pk not in waiting_batches
+        and applications.can_take_cash(user, registration.event))
     row['can_check_in'] = bool(
         registration.status == EventRegistration.Status.CONFIRMED
         and not registration.awaiting_approval

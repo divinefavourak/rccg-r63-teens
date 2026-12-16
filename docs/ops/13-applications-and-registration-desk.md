@@ -69,6 +69,9 @@ province coordinator. The event must have **group registration** ticked (under
    **Group GRP-… paid ₦… in cash** on any seat of the group. The full balance
    is required; every seat is then paid and confirmed at once (one `CASH-GRP-…`
    payment, counted with the cash in reconciliation).
+   Cash is refused (for a group or one person) while a transfer receipt for it
+   is waiting to be checked: verify or reject the receipt first, so the money is
+   never counted twice.
 4. **Check in** each child at the door or on the desk, as usual.
 
 Group seats are not applications: nobody has to confirm them, and they appear

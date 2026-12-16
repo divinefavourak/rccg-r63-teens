@@ -278,6 +278,11 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
         if paid_cash and not can_take_cash(user, registration.event):
             raise ApplicationError(
                 'Only the registration department takes payment in cash at the venue.')
+        if paid_cash and registration.receipts.filter(status='submitted').exists():
+            # Verifying that receipt later would record the money a second time.
+            raise ApplicationError(
+                'A transfer receipt for this ticket is waiting to be checked. Verify or '
+                'reject it first, then take cash for what is still owed.')
         if paid_cash and registration.batch_id:
             raise ApplicationError(
                 'This place is part of a coordinator’s group. Take the money against the '

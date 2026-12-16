@@ -386,6 +386,20 @@ class CashAtTheVenueTests(ApplicationTestCase):
             format='json')
         self.assertEqual(response.status_code, 404)
 
+    def test_no_cash_while_a_transfer_receipt_waits(self):
+        registration = self.apply_as_guest()
+        applications.approve(self.desk, registration)
+        waiting_receipt(registration=registration)
+        self.client.force_authenticate(user=self.desk)
+        listed = self.client.get(f'{DESK}/registrations/', {'event': self.event.id})
+        row = next(r for r in listed.data['results'] if str(r['id']) == str(registration.id))
+        self.assertFalse(row['can_take_cash'])
+        response = self.take_cash(registration)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('receipt', response.data['detail'])
+        registration.refresh_from_db()
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+
     def test_only_the_registration_department_takes_cash(self):
         registration = self.apply()
         regional = make_user('regional')
@@ -502,11 +516,31 @@ class ChildrenInAGroupTests(ApplicationTestCase):
         self.seats[0].refresh_from_db()
         self.assertEqual(self.seats[0].payment_status, EventRegistration.PaymentStatus.PENDING)
 
+    def test_no_group_cash_while_a_transfer_receipt_waits(self):
+        from events.models import RegistrationBatch
+        waiting_receipt(batch=RegistrationBatch.objects.get(pk=self.batch_id))
+        self.assertFalse(self.desk_rows(self.desk)[str(self.seats[0].id)]['can_take_group_cash'])
+        self.client.force_authenticate(self.desk)
+        response = self.client.post(f'{DESK}/registrations/{self.seats[0].id}/group-cash/')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('receipt', response.data['detail'])
+        from payments.models import Payment
+        self.assertFalse(Payment.objects.filter(channel='cash').exists())
+
     def test_a_seat_of_no_group_is_not_found(self):
         registration = self.apply()
         self.client.force_authenticate(self.desk)
         response = self.client.post(f'{DESK}/registrations/{registration.id}/group-cash/')
         self.assertEqual(response.status_code, 404)
+
+
+def waiting_receipt(**target):
+    """A transfer receipt sent and not yet checked."""
+    from datetime import date
+    from payments.models import PaymentReceipt
+    return PaymentReceipt.objects.create(
+        amount_claimed=Decimal('7000'), paid_on=date(2026, 12, 1), file='receipts/x.pdf',
+        file_sha256='0' * 64, **target)
 
 
 class WholeEventTests(ApplicationTestCase):

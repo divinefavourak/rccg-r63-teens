@@ -424,6 +424,12 @@ def take_cash(user, batch, amount=None):
         owed = batch.balance
         if owed <= 0 or batch.status == BatchStatus.PAID:
             raise BatchError('This group is already paid for.')
+        if batch.receipts.filter(status='submitted').exists():
+            # Its amount is not in the balance yet: verifying it after the cash
+            # would count the money twice.
+            raise BatchError(
+                'A transfer receipt for this group is waiting to be checked. Verify or '
+                'reject it first, then take cash for what is still owed.')
         received = owed if amount is None else amount
         if received < owed:
             raise BatchError(
