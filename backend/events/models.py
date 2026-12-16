@@ -360,6 +360,8 @@ class EventRegistration(UUIDMixin, TimestampMixin):
     attendee_gender = models.CharField(max_length=20, blank=True)
     attendee_date_of_birth = models.DateField(null=True, blank=True)
     attendee_category = models.CharField(max_length=50, blank=True)  # Age group category
+    # Their tribe at this event (`events.tribes`), given when they register.
+    tribe = models.CharField(max_length=32, blank=True, default='')
     # A leader sleeps in a bed reserved for leaders, never an attendee's.
     # Decided at registration by `bedspaces.attends_as_leader`.
     attending_as_leader = models.BooleanField(default=False)
@@ -587,6 +589,9 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         return f'{prefix}{next_num:05d}'
 
     def save(self, *args, **kwargs):
+        if not self.tribe and self._state.adding and self.event_id:
+            from . import tribes
+            self.tribe = tribes.next_for(self.event_id, EventRegistration.objects)
         if self.registration_id:
             return super().save(*args, **kwargs)
 

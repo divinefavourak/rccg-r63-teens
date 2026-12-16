@@ -228,8 +228,31 @@ class ComingCardTests(APITestCase):
         self.assertTrue(line.endswith(f' · {when}'), line)
         self.assertIn('…', line)
 
+    def test_the_badge_has_their_full_name_and_tribe(self):
+        from unittest import mock
+
+        from events import coming_badge, tribes
+        self.assertIn(self.registration.tribe, tribes.TRIBES)
+        self.registration.attendee_name = 'Adaeze Okafor-Bello'
+        self.registration.tribe = 'ỌṄỤ'
+        self.assertEqual(coming_badge.role_line(self.registration), 'ỌṄỤ')
+        drawn = []
+        real = coming_badge.ImageDraw.ImageDraw.text
+
+        def spy(draw, xy, text, *args, **kwargs):
+            drawn.append(text)
+            return real(draw, xy, text, *args, **kwargs)
+        with mock.patch.object(coming_badge.ImageDraw.ImageDraw, 'text', spy):
+            coming_badge.render(self.registration, phrase='attending', theme='red',
+                                shape='story', photo=None, link='')
+        self.assertIn('ỌṄỤ', drawn)
+        # The whole name, on one line or, when long, on two: never cut short.
+        self.assertTrue('Adaeze Okafor-Bello' in drawn
+                        or ('Adaeze' in drawn and 'Okafor-Bello' in drawn), drawn)
+
     def test_the_badge_says_who_they_are(self):
         from events import coming_badge
+        self.registration.tribe = ''
         self.registration.attendee_parish = 'Rehoboth Parish'
         self.assertEqual(coming_badge.role_line(self.registration), 'Rehoboth Parish')
         self.registration.is_guest = True

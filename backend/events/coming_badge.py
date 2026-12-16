@@ -5,8 +5,8 @@ it a script line ("I'll be"), the big word in yellow ("ATTENDING") and the
 event's name in white. Underneath, a few words to bring a friend, and the
 date, the venue and the time.
 
-Everything comes from the event and the registration: the name on the badge,
-the parish or province under it (or "Guest"), the event's title, theme,
+Everything comes from the event and the registration: the full name on the badge,
+their tribe under it (`events.tribes`), the event's title, theme,
 dates and venue.
 
 The fonts are those of the sample flier this follows:
@@ -362,6 +362,23 @@ def _lanyard(card, palette, top, clip_x, clip_y):
     draw.arc((clip_x - 14, clip_y + 6, clip_x + 14, clip_y + 44), 180, 360, fill=steel_dark, width=6)
 
 
+def _name_lines(name, room, w):
+    """
+    Their full name on one line, or, when it would be too small there, on two
+    split between words where the longer line is shortest. Returns the lines
+    and the font.
+    """
+    font = _fit(name, room, int(w * 0.105), int(w * 0.075))
+    words = name.split()
+    if font.getlength(name) <= room or len(words) < 2:
+        return [name], _fit(name, room, int(w * 0.105), 26)
+    splits = [(' '.join(words[:i]), ' '.join(words[i:])) for i in range(1, len(words))]
+    probe = _bold(100, 800)
+    lines = min(splits, key=lambda pair: max(probe.getlength(part) for part in pair))
+    longer = max(lines, key=probe.getlength)
+    return list(lines), _fit(longer, room, int(w * 0.085), 26)
+
+
 def _badge(card, layout, palette, photo, name, role):
     """The white badge with the photo, the name and their place; a dark card tilted behind."""
     w = layout.badge_w
@@ -409,16 +426,19 @@ def _badge(card, layout, palette, photo, name, role):
         draw.text((px + pw // 2, py + ph // 2), initial, font=_bold(int(ph * 0.5), 800),
                   fill=(255, 255, 255, 230), anchor='mm')
 
-    # The name, and their parish or province in the colour.
+    # Their full name, and their tribe in the colour.
     from .coming_card import _ellipsize
     text_x = px
     room = pw - int(w * 0.2)
-    name_font = _fit(name or 'Faith Tribe', room, int(w * 0.105), 26, 800)
+    lines, name_font = _name_lines(name or 'Faith Tribe', room, w)
     ny = py + ph + int(h * 0.045)
-    draw.text((text_x, ny), _ellipsize(name, name_font, room), font=name_font, fill=_INK, anchor='lt')
+    for line in lines:
+        draw.text((text_x, ny), _ellipsize(line, name_font, room), font=name_font, fill=_INK,
+                  anchor='lt')
+        ny += int(name_font.size * 1.12)
     if role:
         role_font = _bold(int(w * 0.068), 700)
-        draw.text((text_x, ny + int(name_font.size * 1.25)), _ellipsize(role, role_font, room),
+        draw.text((text_x, ny + int(name_font.size * 0.13)), _ellipsize(role, role_font, room),
                   font=role_font, fill=palette.accent, anchor='lt')
 
     # Our mark in the corner.
@@ -542,8 +562,12 @@ def _when_where(card, layout, event, centre_x, date_y):
 # ── The card ─────────────────────────────────────────────────────────────────
 
 def role_line(registration):
-    """What goes under the name: Guest, Leader, or their parish or province."""
+    """What goes under the name: their tribe (`events.tribes`); without one, Guest,
+    Leader, or their parish or province."""
     from .coming_card import _clean
+    tribe = _clean(getattr(registration, 'tribe', '') or '')
+    if tribe:
+        return tribe
     if getattr(registration, 'is_guest', False):
         return 'Guest'
     if getattr(registration, 'attending_as_leader', False):
@@ -556,7 +580,7 @@ def role_line(registration):
 
 def render(registration, *, phrase, theme, shape, photo, link):
     """The badge card for `registration`, as a PIL image (`coming_card.render` saves it)."""
-    from .coming_card import _ellipsize, first_name
+    from .coming_card import _clean, _ellipsize
 
     event = registration.event
     layout = LAYOUTS.get(shape, LAYOUTS['story'])
@@ -570,7 +594,7 @@ def render(registration, *, phrase, theme, shape, photo, link):
     region = event.scope_node.name if getattr(event, 'scope_node_id', None) else ''
     _brand(card, layout, region)
 
-    name = first_name(registration)
+    name = _clean(registration.attendee_name)
     bx, by, bw, bh = _badge(card, layout, palette, photo, name, role_line(registration))
     # From the top edge: on a status the app's bar covers the end of it.
     _lanyard(card, palette, -10, bx + bw // 2, by + 33)
