@@ -449,6 +449,10 @@ def take_cash(user, batch, amount=None):
             raise BatchError(str(exc))
         batch = RegistrationBatch.objects.select_for_update().select_related('event').get(
             pk=batch.pk)
+        try:
+            cash_rules.refuse_new_checkouts(Payment.objects.filter(batch=batch))
+        except cash_rules.CashRefused as exc:
+            raise BatchError(str(exc))
         if batch.status == BatchStatus.CANCELLED:
             raise BatchError('This group was cancelled.')
         if batch.event.is_free:

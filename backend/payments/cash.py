@@ -72,6 +72,20 @@ def retire_checkouts(payments, user):
         payment.save(update_fields=['status', 'metadata', 'updated_at'])
 
 
+def refuse_new_checkouts(payments):
+    """
+    Call once what they pay for is locked. A checkout is made under that same
+    lock (`registrations.start`, `batch_payments.start`), so one that slipped in
+    after `retire_checkouts` looked is committed and visible now, and no other
+    can start until the cash is recorded. A plain read, not a lock: taking
+    payment locks here would reverse the order `services._complete` uses.
+    """
+    if payments.filter(status=Payment.Status.PENDING).exists():
+        raise CashRefused(
+            'An online payment for this was started just now. If it is being paid, '
+            'wait for it; if not, try the cash again in a few minutes.')
+
+
 def is_replaced_by_cash(payment):
     return payment.status == Payment.Status.CANCELLED and bool(
         (payment.metadata or {}).get('superseded_by_cash'))

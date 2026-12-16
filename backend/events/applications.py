@@ -281,6 +281,12 @@ def approve(user, registration, note='', paid_cash=False, amount=None):
             except cash_rules.CashRefused as exc:
                 raise ApplicationError(str(exc))
         registration = _locked(registration)
+        if paid_cash:
+            try:
+                cash_rules.refuse_new_checkouts(
+                    Payment.objects.filter(registration=registration))
+            except cash_rules.CashRefused as exc:
+                raise ApplicationError(str(exc))
         if registration.status == Status.CANCELLED:
             raise ApplicationError('This application was withdrawn or cancelled.')
         awaiting = registration.approval_status == Approval.AWAITING

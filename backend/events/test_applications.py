@@ -400,6 +400,27 @@ class CashAtTheVenueTests(ApplicationTestCase):
         registration.refresh_from_db()
         self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
 
+    def test_a_checkout_started_while_their_cash_is_taken_stops_it(self):
+        from payments import cash
+        from payments.models import Payment
+        registration = self.apply_as_guest()
+        applications.approve(self.desk, registration)
+        real = cash.retire_checkouts
+
+        def then_a_checkout_starts(payments, user):
+            real(payments, user)
+            Payment.objects.create(
+                registration=registration, amount=registration.event.price or Decimal('1'),
+                reference='SQ-LATE', payer_email='teen@example.com', description='Ticket',
+                authorization_url='https://pay.example/x')
+        with mock.patch('payments.registrations.check', return_value=False), \
+                mock.patch('payments.cash.retire_checkouts', side_effect=then_a_checkout_starts):
+            response = self.take_cash(registration)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('started just now', response.data['detail'])
+        registration.refresh_from_db()
+        self.assertEqual(registration.payment_status, EventRegistration.PaymentStatus.PENDING)
+
     @mock.patch('payments.registrations.check', return_value=False)
     def test_no_cash_while_their_own_checkout_may_be_paid(self, _check):
         from payments.models import Payment
@@ -610,6 +631,22 @@ class ChildrenInAGroupTests(ApplicationTestCase):
         refresh.assert_not_called()
         self.assertEqual(payment.status, Payment.Status.SUCCESS)
         self.assertTrue(payment.metadata['late_after_cash'])
+
+    def test_a_checkout_started_while_cash_is_taken_stops_the_cash(self):
+        from payments import cash
+        from payments.models import Payment
+        real = cash.retire_checkouts
+
+        def then_a_checkout_starts(payments, user):
+            real(payments, user)
+            # What a coordinator's "Pay now" does between the scan and the lock.
+            self.open_checkout(minutes_ago=0)
+        with mock.patch('payments.registrations.check', return_value=False), \
+                mock.patch('payments.cash.retire_checkouts', side_effect=then_a_checkout_starts):
+            response = self.take_group_cash()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('started just now', response.data['detail'])
+        self.assertFalse(Payment.objects.filter(channel='cash').exists())
 
     def test_cash_asks_about_every_open_checkout(self):
         for minutes in (40, 80, 120, 160, 200, 240, 280):
