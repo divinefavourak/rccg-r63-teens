@@ -174,8 +174,8 @@ export const TribesPanel = ({ eventId, onGiven }: { eventId: string; onGiven: ()
       qc.setQueryData(key, result);
       setNotice(
         result.given === 1
-          ? '1 person was given a tribe and told by email and in the app.'
-          : `${result.given} people were given a tribe and told by email and in the app.`,
+          ? '1 person was given a tribe. Their email and app message are on the way.'
+          : `${result.given} people were given a tribe. Their emails and app messages are on the way.`,
       );
       setConfirmGive(false);
       onGiven();

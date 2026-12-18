@@ -652,9 +652,6 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         in `new_status` and nothing was written.
         """
         with transaction.atomic():
-            # The event first, then the registration: the order every other
-            # writer (giving tribes, batches) takes them in, so none deadlock.
-            Event.objects.select_for_update().filter(pk=self.event_id).first()
             old_status = (
                 EventRegistration.objects.select_for_update()
                 .values_list('status', flat=True).get(pk=self.pk)

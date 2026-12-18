@@ -194,6 +194,18 @@ class ClaimTests(GroupTestCase):
         self.teen = make_user('ada', gender='female', phone='08031112222')
         TeenProfile.objects.create(user=self.teen, gender='female', guardian_name='Mrs Obi')
 
+    def test_a_seat_with_a_tribe_tells_the_teen_who_claims_it(self):
+        from unittest import mock
+
+        from events import tribes
+        tribes.create(self.event, 'Chara')
+        tribes.give_missing(self.event)
+        self.seat.refresh_from_db()
+        self.assertIsNotNone(self.seat.tribe)
+        with mock.patch('events.tribes.tell') as tell, self.captureOnCommitCallbacks(execute=True):
+            batches.claim(self.teen, self.seat.registration_id, self.seat.claim_code)
+        tell.assert_called_once_with([self.seat.pk])
+
     def test_the_seat_becomes_the_teens(self):
         seat = batches.claim(self.teen, self.seat.registration_id.lower(), self.seat.claim_code.lower())
         self.assertEqual(seat.user, self.teen)

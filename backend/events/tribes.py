@@ -191,7 +191,11 @@ def give_missing(event, chance=random):
             member_count=Count('members', filter=_COUNTED)))
         if not tribes:
             raise TribeError('Make the tribes first.')
-        people = list(without_tribe(event).select_for_update().only('pk'))
+        # Skip anyone another request has locked (a payment confirming a
+        # group's seats, a status change): those hold their registration and
+        # then want the event, which this holds, so waiting could deadlock.
+        # They stay without a tribe and are counted for the next press.
+        people = list(without_tribe(event).select_for_update(skip_locked=True).only('pk'))
         chance.shuffle(people)
         counts = {tribe.pk: tribe.member_count for tribe in tribes}
         now = timezone.now()
