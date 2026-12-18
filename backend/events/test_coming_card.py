@@ -251,6 +251,31 @@ class ComingCardTests(APITestCase):
         self.assertTrue('Adaeze Okafor-Bello' in texts
                         or ('Adaeze' in texts and 'Okafor-Bello' in texts), texts)
 
+    def test_the_tribe_stays_on_the_badge_under_a_two_line_name(self):
+        from unittest import mock
+
+        from events import coming_badge, tribes
+        self.registration.tribe = tribes.create(self.event, 'ỌṄỤ', '#1565C0')
+        self.registration.attendee_name = 'Adaeze Okafor-Bello'
+        real_text, real_badge = coming_badge.ImageDraw.ImageDraw.text, coming_badge._badge
+        for shape in ('post', 'story'):
+            drawn, badge = [], {}
+
+            def spy(draw, xy, text, *args, **kwargs):
+                drawn.append((xy, text, kwargs.get('font')))
+                return real_text(draw, xy, text, *args, **kwargs)
+
+            def keep(*args, **kwargs):
+                badge['box'] = real_badge(*args, **kwargs)
+                return badge['box']
+            with mock.patch.object(coming_badge.ImageDraw.ImageDraw, 'text', spy), \
+                    mock.patch.object(coming_badge, '_badge', keep):
+                coming_badge.render(self.registration, phrase='attending', theme='red',
+                                    shape=shape, photo=None, link='')
+            (x, y), _, font = next(item for item in drawn if item[1] == 'ỌṄỤ')
+            _, by, _, bh = badge['box']
+            self.assertLessEqual(y + font.getbbox('ỌṄỤ', anchor='lt')[3], by + bh, shape)
+
     def test_a_light_tribe_colour_is_darkened_to_read_on_the_badge(self):
         from events import coming_badge, tribes
         self.registration.tribe = tribes.create(self.event, 'MURNA', '#FFEB3B')

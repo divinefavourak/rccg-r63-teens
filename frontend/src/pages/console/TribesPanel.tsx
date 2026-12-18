@@ -19,6 +19,8 @@ export interface TribeBrief {
   id: string;
   name: string;
   colour: string;
+  /** The colour to write on `colour` (`events/tribes.py` `ink`). */
+  ink?: string;
 }
 
 interface Tribe extends TribeBrief {
@@ -41,6 +43,24 @@ function randomColour(taken: string[]): string {
   return from[Math.floor(Math.random() * from.length)];
 }
 
+const INK = '#1C1916';
+
+function luminance(hex: string): number {
+  const channel = (i: number) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+/** White on a strong colour, near-black on a light one, so any tribe colour reads. */
+export function inkOn(colour: string, ink?: string | null): string {
+  if (ink) return ink;
+  if (!/^#[0-9a-fA-F]{6}$/.test(colour)) return '#FFFFFF';
+  const l = luminance(colour);
+  return 1.05 / (l + 0.05) >= (l + 0.05) / (luminance(INK) + 0.05) ? '#FFFFFF' : INK;
+}
+
 function errorText(error: unknown): string {
   const data = (error as { response?: { data?: { detail?: string } } })?.response?.data;
   return data?.detail || 'That did not work. Try again.';
@@ -50,8 +70,8 @@ function errorText(error: unknown): string {
 export const TribeChip = ({ tribe }: { tribe: TribeBrief | null | undefined }) =>
   tribe ? (
     <span
-      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-bold text-white"
-      style={{ backgroundColor: tribe.colour }}
+      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-bold"
+      style={{ backgroundColor: tribe.colour, color: inkOn(tribe.colour, tribe.ink) }}
     >
       {tribe.name}
     </span>
@@ -173,7 +193,7 @@ export const TribesPanel = ({ eventId, onGiven }: { eventId: string; onGiven: ()
           <span className="text-[14px] font-semibold text-console-text">Tribes</span>
           {data.can_manage && (
             <span className="inline-flex flex-wrap gap-2">
-              {data.tribes.length === 0 && missingSuggested.length > 0 && (
+              {missingSuggested.length > 0 && (
                 <Btn variant="soft" disabled={busy} onClick={addSuggested}>
                   Add the Faith Tribe tribes
                 </Btn>
@@ -210,12 +230,12 @@ export const TribesPanel = ({ eventId, onGiven }: { eventId: string; onGiven: ()
                 type="button"
                 disabled={!data.can_manage}
                 onClick={() => openEdit(tribe)}
-                className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-bold text-white disabled:cursor-default"
-                style={{ backgroundColor: tribe.colour }}
+                className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-bold disabled:cursor-default"
+                style={{ backgroundColor: tribe.colour, color: inkOn(tribe.colour, tribe.ink) }}
                 title={data.can_manage ? 'Rename it or change its colour' : undefined}
               >
                 {tribe.name}
-                <span className="rounded-full bg-white/25 px-2 text-[12px] tabular-nums">{tribe.member_count}</span>
+                <span className="rounded-full bg-black/10 px-2 text-[12px] tabular-nums">{tribe.member_count}</span>
               </button>
             ))}
           </div>
@@ -306,8 +326,8 @@ export const TribesPanel = ({ eventId, onGiven }: { eventId: string; onGiven: ()
           <p className="text-[13px] text-console-muted">
             How it looks:{' '}
             <span
-              className="ml-1 inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold text-white"
-              style={{ backgroundColor: colour }}
+              className="ml-1 inline-flex rounded-full px-2.5 py-0.5 text-[12px] font-bold"
+              style={{ backgroundColor: colour, color: inkOn(colour) }}
             >
               {name.trim() || 'Tribe'}
             </span>

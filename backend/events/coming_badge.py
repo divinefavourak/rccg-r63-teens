@@ -431,13 +431,27 @@ def _badge(card, layout, palette, photo, name, role, role_colour=None):
     text_x = px
     room = pw - int(w * 0.2)
     lines, name_font = _name_lines(name or 'Faith Tribe', room, w)
+    role_font = _bold(int(w * 0.068), 700)
     ny = py + ph + int(h * 0.045)
+    # Both lines of a long name and the tribe under them stay on the white:
+    # make them smaller together until they fit above its edge.
+    bottom = y + h - int(h * 0.03)
+
+    def block(name_size, role_size):
+        names = len(lines) * int(name_size * 1.12)
+        # The tribe's accents (Ọ̀, Ṅ) reach below and above the letters.
+        return names + (int(name_size * 0.13) + int(role_size * 1.3) if role else 0)
+
+    if len(lines) > 1:
+        ny = py + ph + int(h * 0.03)
+    while ny + block(name_font.size, role_font.size) > bottom and name_font.size > 26:
+        name_font = _bold(name_font.size - 2, 800)
+        role_font = _bold(max(role_font.size - 1, 24), 700)
     for line in lines:
         draw.text((text_x, ny), _ellipsize(line, name_font, room), font=name_font, fill=_INK,
                   anchor='lt')
         ny += int(name_font.size * 1.12)
     if role:
-        role_font = _bold(int(w * 0.068), 700)
         draw.text((text_x, ny + int(name_font.size * 0.13)), _ellipsize(role, role_font, room),
                   font=role_font, fill=role_colour or palette.accent, anchor='lt')
 

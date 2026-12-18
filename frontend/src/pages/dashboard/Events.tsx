@@ -3,12 +3,13 @@ import api from '../../api/axios';
 import toast from 'react-hot-toast';
 import { Calendar, MapPin, Clock, Ticket, CheckCircle, XCircle, AlertCircle, RefreshCw, Search, Download } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { inkOn } from '../console/TribesPanel';
 
 interface Registration {
     id: string;
     registration_id: string;
     /** Their tribe at the event, in its colour, from the moment they have one. */
-    tribe?: { id: string; name: string; colour: string } | null;
+    tribe?: { id: string; name: string; colour: string; ink?: string } | null;
     event: string;
     event_title: string;
     attendee_name: string;
@@ -213,8 +214,8 @@ const DashboardEvents = () => {
                                                 <div>
                                                     <p className="text-xs text-gray-400 mb-0.5">Your tribe</p>
                                                     <span
-                                                        className="inline-block rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
-                                                        style={{ backgroundColor: reg.tribe.colour }}
+                                                        className="inline-block rounded-full px-2.5 py-0.5 text-xs font-bold"
+                                                        style={{ backgroundColor: reg.tribe.colour, color: inkOn(reg.tribe.colour, reg.tribe.ink) }}
                                                     >
                                                         {reg.tribe.name}
                                                     </span>

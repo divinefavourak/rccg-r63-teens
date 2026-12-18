@@ -594,11 +594,20 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         return f'{prefix}{next_num:05d}'
 
     def save(self, *args, **kwargs):
-        if self._state.adding and not self.tribe_id and self.event_id:
+        if (self._state.adding and not self.tribe_id and self.event_id
+                and Tribe.objects.filter(event_id=self.event_id).exists()):
+            # Pick and insert under the event's lock, so two people joining at
+            # once do not both land in the same emptiest tribe.
             from . import tribes
-            tribe = tribes.pick(self.event_id)
-            if tribe is not None:
-                self.tribe, self.tribe_given_at = tribe, timezone.now()
+            with transaction.atomic():
+                Event.objects.select_for_update().filter(pk=self.event_id).first()
+                tribe = tribes.pick(self.event_id)
+                if tribe is not None:
+                    self.tribe, self.tribe_given_at = tribe, timezone.now()
+                return self._save_with_id(*args, **kwargs)
+        return self._save_with_id(*args, **kwargs)
+
+    def _save_with_id(self, *args, **kwargs):
         if self.registration_id:
             return super().save(*args, **kwargs)
 
@@ -643,6 +652,9 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         in `new_status` and nothing was written.
         """
         with transaction.atomic():
+            # The event first, then the registration: the order every other
+            # writer (giving tribes, batches) takes them in, so none deadlock.
+            Event.objects.select_for_update().filter(pk=self.event_id).first()
             old_status = (
                 EventRegistration.objects.select_for_update()
                 .values_list('status', flat=True).get(pk=self.pk)
@@ -741,6 +753,18 @@ class Tribe(UUIDMixin, TimestampMixin):
 
     def __str__(self):
         return f'{self.name} ({self.event})'
+
+    @property
+    def ink(self):
+        """The colour of words written on this tribe's colour."""
+        from .tribes import ink
+        return ink(self.colour)
+
+    @property
+    def on_light(self):
+        """This tribe's colour, darkened if need be to write its name on a light background."""
+        from .tribes import on_light
+        return on_light(self.colour)
 
 
 class BulkUpload(UUIDMixin, TimestampMixin):

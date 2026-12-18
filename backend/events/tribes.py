@@ -53,6 +53,8 @@ def random_colour(taken=(), chance=random):
 
 
 def clean_colour(value):
+    if value is not None and not isinstance(value, str):
+        raise TribeError('Choose a colour, like #C62828.')
     value = (value or '').strip()
     if not _HEX.match(value):
         raise TribeError('Choose a colour, like #C62828.')
@@ -60,12 +62,48 @@ def clean_colour(value):
 
 
 def clean_name(value):
+    if value is not None and not isinstance(value, str):
+        raise TribeError('Give the tribe a name.')
     name = ' '.join((value or '').split())
     if not name:
         raise TribeError('Give the tribe a name.')
     if len(name) > 40:
         raise TribeError('Keep the tribe’s name to 40 letters.')
     return name
+
+
+def _luminance(rgb):
+    def channel(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(v) for v in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a, b):
+    light, dark = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def _rgb(colour):
+    return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+
+
+_WHITE, _INK = (255, 255, 255), (0x1C, 0x19, 0x16)
+
+
+def ink(colour):
+    """The text colour that reads on `colour`: white on a strong one, near-black on a light one."""
+    rgb = _rgb(colour)
+    return '#FFFFFF' if _contrast(rgb, _WHITE) >= _contrast(rgb, _INK) else '#1C1916'
+
+
+def on_light(colour, background='#F2EAE0'):
+    """`colour`, darkened until its words read on the light `background` the emails use."""
+    rgb, back = _rgb(colour), _rgb(background)
+    while _contrast(rgb, back) < 4.5 and any(rgb):
+        rgb = tuple(int(v * 0.85) for v in rgb)
+    return '#{:02X}{:02X}{:02X}'.format(*rgb)
 
 
 def with_counts(event):
@@ -111,15 +149,20 @@ def update(tribe, name=None, colour=None):
     from .models import Tribe
     with transaction.atomic():
         _lock(tribe.event)
+        tribe = _fresh(tribe)
+        changed = []
         if name is not None:
             name = clean_name(name)
             if Tribe.objects.filter(event_id=tribe.event_id, name__iexact=name).exclude(
                     pk=tribe.pk).exists():
                 raise TribeError(f'There is already a tribe called {name}.')
             tribe.name = name
+            changed.append('name')
         if colour is not None:
             tribe.colour = clean_colour(colour)
-        tribe.save()
+            changed.append('colour')
+        if changed:
+            tribe.save(update_fields=[*changed, 'updated_at'])
     return tribe
 
 
@@ -127,6 +170,7 @@ def remove(tribe):
     """A tribe nobody is in yet. One with people in it stays: they were told their tribe."""
     with transaction.atomic():
         _lock(tribe.event)
+        tribe = _fresh(tribe)
         if tribe.members.exists():
             raise TribeError(
                 'People are already in this tribe, and were told so. Rename it or change its '
@@ -194,6 +238,15 @@ def tell(registration_ids, wait=False):
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
     return thread
+
+
+def _fresh(tribe):
+    """The tribe as it is now, read under the event's lock: another desk may have changed or removed it."""
+    from .models import Tribe
+    current = Tribe.objects.filter(pk=tribe.pk).first()
+    if current is None:
+        raise TribeError('That tribe was removed. Refresh to see the tribes as they are now.')
+    return current
 
 
 def _lock(event):

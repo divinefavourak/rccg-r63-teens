@@ -501,6 +501,8 @@ export interface TribeBrief {
   name: string;
   /** '#RRGGBB' */
   colour: string;
+  /** The colour to write on `colour`; absent from servers before it was sent. */
+  ink?: string;
 }
 
 export interface EventRegistration {

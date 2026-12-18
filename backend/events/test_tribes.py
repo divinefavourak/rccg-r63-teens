@@ -11,6 +11,7 @@ from django.test import override_settings
 from events import tribes
 from events.models import EventRegistration, Tribe
 from events.test_applications import DESK, ApplicationTestCase
+from identity.tests.base import make_user
 from events.test_registration_ownership import make_event
 from notifications.models import Notification
 
@@ -70,6 +71,58 @@ class TribeRuleTests(ApplicationTestCase):
         with self.assertRaises(tribes.TribeError):
             tribes.create(self.event, 'Idara', 'red')
 
+    def test_a_name_or_colour_that_is_not_words_is_refused(self):
+        tribe = tribes.create(self.event, 'Chara')
+        for name, colour in ((123, None), ('Idara', 123), (['x'], None)):
+            with self.assertRaises(tribes.TribeError):
+                tribes.create(self.event, name, colour)
+        with self.assertRaises(tribes.TribeError):
+            tribes.update(tribe, colour=123)
+
+    def test_a_stale_copy_does_not_undo_another_desks_change(self):
+        tribe = tribes.create(self.event, 'Chara', '#123456')
+        stale = Tribe.objects.get(pk=tribe.pk)
+        tribes.update(tribe, name='Simcha')
+        tribes.update(stale, colour='#654321')
+        tribe.refresh_from_db()
+        self.assertEqual((tribe.name, tribe.colour), ('Simcha', '#654321'))
+        tribes.remove(tribe)
+        with self.assertRaises(tribes.TribeError):
+            tribes.update(stale, colour='#111111')
+        with self.assertRaises(tribes.TribeError):
+            tribes.remove(stale)
+        self.assertFalse(Tribe.objects.filter(pk=tribe.pk).exists())
+
+    def test_editing_a_registration_keeps_the_tribe_it_was_given_since(self):
+        registration = register(self.event, 1)
+        stale = EventRegistration.objects.get(pk=registration.pk)
+        make_tribes(self.event, ['A'])
+        tribes.give_missing(self.event)
+        # An edit that read the registration before the desk gave it a tribe.
+        from events.serializers import EventRegistrationDetailSerializer
+        serializer = EventRegistrationDetailSerializer(
+            stale, data={'special_needs': 'Ramp'}, partial=True)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        serializer.save()
+        registration.refresh_from_db()
+        self.assertEqual(registration.special_needs, 'Ramp')
+        self.assertIsNotNone(registration.tribe)
+        self.assertIsNotNone(registration.tribe_given_at)
+
+    def test_moving_a_registration_to_another_event_leaves_its_tribe_behind(self):
+        make_tribes(self.event, ['A'])
+        registration = register(self.event, 1)
+        self.assertIsNotNone(registration.tribe)
+        other = make_event(title='Retreat', scope_node=self.tree['r1'])
+        self.client.force_authenticate(make_user('admin', is_superuser=True))
+        response = self.client.patch(f'/api/v1/events/registrations/{registration.pk}/',
+                                     {'event': str(other.pk)}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        registration.refresh_from_db()
+        self.assertEqual(registration.event_id, other.pk)
+        self.assertIsNone(registration.tribe)
+        self.assertIsNone(registration.tribe_given_at)
+
     def test_a_tribe_with_people_in_it_stays(self):
         tribe, = make_tribes(self.event, ['A'])
         register(self.event, 1)
@@ -122,6 +175,9 @@ class GivingTribesTests(ApplicationTestCase):
         listed = self.client.get(f'{DESK}/events/{self.event.id}/tribes/')
         self.assertEqual(listed.status_code, 200)
         self.assertFalse(listed.data['can_manage'])
+        # Only the people in their own province are counted, not the 5 elsewhere.
+        self.assertEqual(listed.data['tribes'][0]['member_count'], 1)
+        self.assertEqual(listed.data['without_tribe'], 0)
         response = self.client.post(f'{DESK}/events/{self.event.id}/tribes/', {'name': 'B'},
                                     format='json')
         self.assertEqual(response.status_code, 404)

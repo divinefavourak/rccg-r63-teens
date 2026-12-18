@@ -22,7 +22,7 @@ these views only ask them.
 import csv
 import uuid
 
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.text import slugify
@@ -453,15 +453,30 @@ def _tribe(tribe, count=None):
         'id': str(tribe.id),
         'name': tribe.name,
         'colour': tribe.colour,
+        'ink': tribe.ink,
         'member_count': tribe.member_count if count is None else count,
     }
 
 
 def _tribes_payload(user, event):
+    can_manage = applications.can_manage_tribes(user, event)
+    if can_manage or applications.sees_whole_event(user, event):
+        listed = [_tribe(tribe) for tribe in tribes.with_counts(event)]
+        without = tribes.without_tribe(event).count()
+    else:
+        # Someone who sees only their own part of the event (a province's
+        # coordinator) counts only the people they can see.
+        mine = applications.desk_queryset(
+            user, EventRegistration.objects.filter(event=event)).exclude(status='cancelled')
+        counts = dict(mine.filter(tribe__isnull=False).order_by().values('tribe_id').annotate(
+            n=Count('pk')).values_list('tribe_id', 'n'))
+        listed = [_tribe(tribe, counts.get(tribe.pk, 0))
+                  for tribe in Tribe.objects.filter(event=event).order_by('created_at')]
+        without = mine.filter(tribe__isnull=True).count()
     return {
-        'tribes': [_tribe(tribe) for tribe in tribes.with_counts(event)],
-        'without_tribe': tribes.without_tribe(event).count(),
-        'can_manage': applications.can_manage_tribes(user, event),
+        'tribes': listed,
+        'without_tribe': without,
+        'can_manage': can_manage,
         'suggested': list(tribes.SUGGESTED),
     }
 
@@ -526,7 +541,7 @@ class DeskTribeView(APIView):
         if tribe is None:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
         try:
-            tribes.update(tribe, request.data.get('name'), request.data.get('colour'))
+            tribe = tribes.update(tribe, request.data.get('name'), request.data.get('colour'))
         except tribes.TribeError as exc:
             return _refused(exc)
         return Response(_tribe(tribe, tribe.members.exclude(status='cancelled').count()))
