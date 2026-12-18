@@ -96,6 +96,8 @@ def notify_registration_received(registration):
     # they register, not discovered on arrival.
     from . import bedspaces
     body += bedspaces.describe(registration)
+    if registration.tribe_id:
+        body += f' Your tribe is {registration.tribe.name}.'
     body += f' Your registration ID is {registration.registration_id}.'
 
     return send(
@@ -108,6 +110,27 @@ def notify_registration_received(registration):
         dedupe_key=f'event:registration_received:{registration.id}',
         # Called from a request: the teen, or the door, must not wait on it.
         defer_push=True,
+    )
+
+
+def notify_tribe_given(registration):
+    """
+    Their tribe, given by the registration department to someone who registered
+    before the event had tribes (`tribes.give_missing`). Sent from a thread of
+    its own, so the push goes out here and now.
+    """
+    if registration.user_id is None or not registration.tribe_id:
+        return None
+    return send(
+        registration.user,
+        NotificationType.TRANSACTIONAL,
+        f'You are in {registration.tribe.name}!',
+        f'Your tribe for {registration.event.title} is {registration.tribe.name}. '
+        f'It is on your ticket.',
+        deep_link=_ticket_link(registration),
+        data={**_base_data(registration), 'tribe': registration.tribe.name,
+              'tribe_colour': registration.tribe.colour},
+        dedupe_key=f'event:tribe_given:{registration.id}:{registration.tribe_id}',
     )
 
 

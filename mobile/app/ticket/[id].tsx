@@ -32,6 +32,7 @@ import { Object3D } from '../../src/ui/art';
 import { Button } from '../../src/ui/Button';
 import { BackHeader, EmptyState, Skeleton } from '../../src/ui/screen';
 import { useTokens } from '../../src/theme/ThemeProvider';
+import { inkOn } from '../../src/theme/ink';
 import { ELEVATION } from '../../src/theme/tokens';
 
 /**
@@ -364,6 +365,28 @@ export default function TicketScreen() {
             >
               {ticket.registration_id}
             </Text>
+
+            {!!ticket.tribe && (
+              <View
+                accessible
+                accessibilityLabel={`Your tribe: ${ticket.tribe.name}`}
+                className="w-full items-center gap-0.5 rounded-2xl px-4 py-3"
+                style={{ backgroundColor: ticket.tribe.colour }}
+              >
+                <Text
+                  className="font-ui-sb text-[11px] uppercase leading-4 tracking-[1.2px]"
+                  style={{ color: inkOn(ticket.tribe.colour, ticket.tribe.ink), opacity: 0.85 }}
+                >
+                  Your tribe
+                </Text>
+                <Text
+                  className="font-ui-b text-[22px] leading-7"
+                  style={{ color: inkOn(ticket.tribe.colour, ticket.tribe.ink) }}
+                >
+                  {ticket.tribe.name}
+                </Text>
+              </View>
+            )}
 
             <View
               className={`flex-row items-center gap-1 rounded-full py-1.5 pl-2.5 pr-3.5 ${

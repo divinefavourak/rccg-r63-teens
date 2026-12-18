@@ -278,7 +278,7 @@ class EventViewSet(viewsets.ModelViewSet):
     def registrations(self, request, pk=None):
         """Get registrations for an event (coordinators/admins only)."""
         event = self.get_object()
-        registrations = event.registrations.select_related('event', 'bed', 'bed__hostel').all()
+        registrations = event.registrations.select_related('event', 'bed', 'bed__hostel', 'tribe').all()
 
         # Apply filters
         status_filter = request.query_params.get('status')
@@ -426,7 +426,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
     """ViewSet for event registrations."""
 
     queryset = EventRegistration.objects.select_related(
-        'event', 'event__scope_node', 'user', 'profile', 'bed', 'bed__hostel').all()
+        'event', 'event__scope_node', 'user', 'profile', 'bed', 'bed__hostel', 'tribe').all()
     permission_classes = [permissions.IsAuthenticated]
     lookup_field = 'pk'
     filterset_fields = ['status', 'payment_status', 'event']
@@ -553,7 +553,7 @@ class EventRegistrationViewSet(viewsets.ModelViewSet):
     def mine(self, request):
         """Get current user's registrations."""
         registrations = own_registrations(request.user).select_related(
-            'event', 'event__scope_node'
+            'event', 'event__scope_node', 'tribe'
         ).order_by('-created_at')
         serializer = EventRegistrationDetailSerializer(registrations, many=True)
         return Response(serializer.data)

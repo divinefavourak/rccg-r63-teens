@@ -29,8 +29,13 @@ def _get_frontend_url():
     return getattr(settings, 'FRONTEND_URL', None) or 'https://www.thefaithtribe.live'
 
 
-def _send_in_thread(subject, html_content, recipients, sender='default', fail_silently=True):
-    """Dispatch an email in a background daemon thread so it never blocks the response."""
+def _send_in_thread(subject, html_content, recipients, sender='default', fail_silently=True,
+                    wait=False):
+    """
+    Dispatch an email in a background daemon thread so it never blocks the
+    response. `wait` sends it here and now instead, for a caller already on a
+    thread of its own sending many in turn (`tribes.tell`).
+    """
 
     def _worker():
         try:
@@ -61,6 +66,9 @@ def _send_in_thread(subject, html_content, recipients, sender='default', fail_si
             if not fail_silently:
                 raise
 
+    if wait:
+        _worker()
+        return None
     thread = threading.Thread(target=_worker, daemon=True)
     thread.start()
     return thread
@@ -86,6 +94,8 @@ def _base_context(registration):
         # The registration's own details. The templates are shared with the
         # legacy Ticket sender, which passes none of these, so each is optional.
         'parish': registration.attendee_parish,
+        # Their tribe at the event, in its colour, once they have one.
+        'tribe': registration.tribe if registration.tribe_id else None,
         'amount_due': registration.amount_due if owes else None,
         'bed_note': bedspaces.describe(registration).strip(),
         'waitlisted': registration.status == registration.Status.WAITLISTED,
@@ -130,6 +140,16 @@ class EventEmailService:
         context = _base_context(registration)
         html = render_to_string('emails/ticket_confirmation.html', context)
         return _send_in_thread(subject, html, _recipients(registration), sender='no_reply')
+
+    @staticmethod
+    def send_tribe_given(registration, wait=False):
+        """Their tribe for the event, given by the registration department (`tribes.give_missing`)."""
+        if not registration.tribe_id:
+            return None
+        subject = f'Your tribe for {registration.event.title}: {registration.tribe.name}'
+        html = render_to_string('emails/tribe_given.html', _base_context(registration))
+        return _send_in_thread(subject, html, _recipients(registration), sender='no_reply',
+                               wait=wait)
 
     @staticmethod
     def send_registration_confirmed(registration):

@@ -228,15 +228,64 @@ class ComingCardTests(APITestCase):
         self.assertTrue(line.endswith(f' · {when}'), line)
         self.assertIn('…', line)
 
-    def test_the_badge_says_who_they_are(self):
+    def test_the_badge_has_their_full_name_and_tribe_in_its_colour(self):
+        from unittest import mock
+
+        from events import coming_badge, tribes
+        tribe = tribes.create(self.event, 'ỌṄỤ', '#1565C0')
+        self.registration.tribe = tribe
+        self.registration.attendee_name = 'Adaeze Okafor-Bello'
+        self.assertEqual(coming_badge.role_line(self.registration), ('ỌṄỤ', (0x15, 0x65, 0xC0)))
+        drawn = []
+        real = coming_badge.ImageDraw.ImageDraw.text
+
+        def spy(draw, xy, text, *args, **kwargs):
+            drawn.append((text, kwargs.get('fill')))
+            return real(draw, xy, text, *args, **kwargs)
+        with mock.patch.object(coming_badge.ImageDraw.ImageDraw, 'text', spy):
+            coming_badge.render(self.registration, phrase='attending', theme='red',
+                                shape='story', photo=None, link='')
+        self.assertIn(('ỌṄỤ', (0x15, 0x65, 0xC0)), drawn)
+        # The whole name, on one line or, when long, on two: never cut short.
+        texts = [text for text, _ in drawn]
+        self.assertTrue('Adaeze Okafor-Bello' in texts
+                        or ('Adaeze' in texts and 'Okafor-Bello' in texts), texts)
+
+    def test_the_tribe_stays_on_the_badge_under_a_two_line_name(self):
+        from unittest import mock
+
+        from events import coming_badge, tribes
+        self.registration.tribe = tribes.create(self.event, 'ỌṄỤ', '#1565C0')
+        self.registration.attendee_name = 'Adaeze Okafor-Bello'
+        real_text, real_badge = coming_badge.ImageDraw.ImageDraw.text, coming_badge._badge
+        for shape in ('post', 'story'):
+            drawn, badge = [], {}
+
+            def spy(draw, xy, text, *args, **kwargs):
+                drawn.append((xy, text, kwargs.get('font')))
+                return real_text(draw, xy, text, *args, **kwargs)
+
+            def keep(*args, **kwargs):
+                badge['box'] = real_badge(*args, **kwargs)
+                return badge['box']
+            with mock.patch.object(coming_badge.ImageDraw.ImageDraw, 'text', spy), \
+                    mock.patch.object(coming_badge, '_badge', keep):
+                coming_badge.render(self.registration, phrase='attending', theme='red',
+                                    shape=shape, photo=None, link='')
+            (x, y), _, font = next(item for item in drawn if item[1] == 'ỌṄỤ')
+            _, by, _, bh = badge['box']
+            self.assertLessEqual(y + font.getbbox('ỌṄỤ', anchor='lt')[3], by + bh, shape)
+
+    def test_a_light_tribe_colour_is_darkened_to_read_on_the_badge(self):
+        from events import coming_badge, tribes
+        self.registration.tribe = tribes.create(self.event, 'MURNA', '#FFEB3B')
+        _, colour = coming_badge.role_line(self.registration)
+        self.assertLess(sum(colour), sum((0xFF, 0xEB, 0x3B)))
+
+    def test_no_tribe_no_line_under_the_name(self):
         from events import coming_badge
         self.registration.attendee_parish = 'Rehoboth Parish'
-        self.assertEqual(coming_badge.role_line(self.registration), 'Rehoboth Parish')
-        self.registration.is_guest = True
-        self.assertEqual(coming_badge.role_line(self.registration), 'Guest')
-        self.registration.is_guest = False
-        self.registration.attending_as_leader = True
-        self.assertEqual(coming_badge.role_line(self.registration), 'Leader')
+        self.assertEqual(coming_badge.role_line(self.registration), ('', None))
 
     def test_the_badge_uses_open_fonts_unless_licensed_ones_are_there(self):
         from events import coming_badge

@@ -630,4 +630,9 @@ def claim(user, ticket, code):
             action=RegistrationAuditLog.ActionType.UPDATE,
             new_values={'claimed_by': str(user.pk)},
         )
+        if seat.tribe_id:
+            # The seat got its tribe with the group, before it had anyone to
+            # tell: tell them now it is theirs.
+            from . import tribes
+            transaction.on_commit(lambda: tribes.tell([seat.pk]))
         return seat

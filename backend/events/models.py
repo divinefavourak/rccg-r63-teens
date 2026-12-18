@@ -360,6 +360,13 @@ class EventRegistration(UUIDMixin, TimestampMixin):
     attendee_gender = models.CharField(max_length=20, blank=True)
     attendee_date_of_birth = models.DateField(null=True, blank=True)
     attendee_category = models.CharField(max_length=50, blank=True)  # Age group category
+    # Their tribe at this event (`events.tribes`): given at random when they
+    # register, once the event has tribes, or by the registration department's
+    # "Give everyone a tribe" for those who registered before.
+    tribe = models.ForeignKey(
+        'events.Tribe', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='members')
+    tribe_given_at = models.DateTimeField(null=True, blank=True)
     # A leader sleeps in a bed reserved for leaders, never an attendee's.
     # Decided at registration by `bedspaces.attends_as_leader`.
     attending_as_leader = models.BooleanField(default=False)
@@ -587,6 +594,20 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         return f'{prefix}{next_num:05d}'
 
     def save(self, *args, **kwargs):
+        if (self._state.adding and not self.tribe_id and self.event_id
+                and Tribe.objects.filter(event_id=self.event_id).exists()):
+            # Pick and insert under the event's lock, so two people joining at
+            # once do not both land in the same emptiest tribe.
+            from . import tribes
+            with transaction.atomic():
+                Event.objects.select_for_update().filter(pk=self.event_id).first()
+                tribe = tribes.pick(self.event_id)
+                if tribe is not None:
+                    self.tribe, self.tribe_given_at = tribe, timezone.now()
+                return self._save_with_id(*args, **kwargs)
+        return self._save_with_id(*args, **kwargs)
+
+    def _save_with_id(self, *args, **kwargs):
         if self.registration_id:
             return super().save(*args, **kwargs)
 
@@ -708,6 +729,39 @@ class EventRegistration(UUIDMixin, TimestampMixin):
         if user:
             changes['checked_in_by'] = user
         return self._move_to(self.Status.CHECKED_IN, **changes)
+
+
+class Tribe(UUIDMixin, TimestampMixin):
+    """
+    A tribe of an event, with its colour: made by the registration department
+    (`events.tribes`). Everyone registered for the event is put in one.
+    """
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='tribes')
+    name = models.CharField(max_length=40)
+    # '#RRGGBB'. Shown as the tribe's name on the badge, the ticket and the desk.
+    colour = models.CharField(max_length=7)
+
+    class Meta:
+        ordering = ['created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['event', 'name'], name='one_tribe_name_per_event'),
+        ]
+
+    def __str__(self):
+        return f'{self.name} ({self.event})'
+
+    @property
+    def ink(self):
+        """The colour of words written on this tribe's colour."""
+        from .tribes import ink
+        return ink(self.colour)
+
+    @property
+    def on_light(self):
+        """This tribe's colour, darkened if need be to write its name on a light background."""
+        from .tribes import on_light
+        return on_light(self.colour)
 
 
 class BulkUpload(UUIDMixin, TimestampMixin):

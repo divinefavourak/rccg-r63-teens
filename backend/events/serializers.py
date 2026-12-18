@@ -329,6 +329,15 @@ def _bed_payload(registration):
     }
 
 
+def _tribe_payload(registration):
+    """Their tribe at the event (`events.tribes`), with its colour; None until they have one."""
+    tribe = registration.tribe if registration.tribe_id else None
+    if tribe is None:
+        return None
+    # `ink`: the colour to write on `colour`, so a light one still reads.
+    return {'id': str(tribe.id), 'name': tribe.name, 'colour': tribe.colour, 'ink': tribe.ink}
+
+
 class EventRegistrationListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for listing registrations."""
 
@@ -337,15 +346,20 @@ class EventRegistrationListSerializer(serializers.ModelSerializer):
     batch_reference = serializers.CharField(
         source='batch.reference', read_only=True, default=None)
     node_name = serializers.CharField(source='node.name', read_only=True, default=None)
+    tribe = serializers.SerializerMethodField()
 
     def get_bed(self, obj):
         return _bed_payload(obj)
+
+    def get_tribe(self, obj):
+        return _tribe_payload(obj)
 
     class Meta:
         model = EventRegistration
         fields = [
             'id',
             'registration_id',
+            'tribe',
             'event',
             'event_title',
             'approval_status',
@@ -379,9 +393,27 @@ class EventRegistrationDetailSerializer(serializers.ModelSerializer):
 
     event_detail = EventListSerializer(source='event', read_only=True)
     bed = serializers.SerializerMethodField()
+    # Shown on the ticket from the moment they have one, confirmed or not.
+    tribe = serializers.SerializerMethodField()
 
     def get_bed(self, obj):
         return _bed_payload(obj)
+
+    def get_tribe(self, obj):
+        return _tribe_payload(obj)
+
+    def update(self, instance, validated_data):
+        # Write only what was sent: a full save would put back this copy's
+        # tribe, which the desk may have given since it was read.
+        if 'event' in validated_data and validated_data['event'].pk != instance.event_id:
+            # A tribe belongs to one event; the new event's desk gives another.
+            validated_data['tribe'] = None
+            validated_data['tribe_given_at'] = None
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save(update_fields=[*validated_data, 'updated_at'])
+        return instance
+
     is_confirmed = serializers.BooleanField(read_only=True)
     is_paid = serializers.BooleanField(read_only=True)
     is_checked_in = serializers.BooleanField(read_only=True)
@@ -423,6 +455,7 @@ class EventRegistrationDetailSerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'registration_id',
+            'tribe',
             'event',
             'event_detail',
             'user',

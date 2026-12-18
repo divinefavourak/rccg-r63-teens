@@ -37,6 +37,7 @@ import {
 import { useConsolePage } from '../../hooks/useConsoleList';
 import { useDebounced } from '../../hooks/useDebounced';
 import { save } from './exportRegistrations';
+import { TribeChip, TribesPanel, type TribeBrief } from './TribesPanel';
 
 interface Totals {
   total: number;
@@ -76,6 +77,8 @@ interface Person {
   /** The event the row belongs to: rows of the last event stay on screen while the next loads. */
   event: string;
   registration_id: string;
+  /** Their tribe at the event, in its colour; null until they have one. */
+  tribe: TribeBrief | null;
   attendee_name: string;
   attendee_phone: string;
   attendee_gender: string;
@@ -348,6 +351,8 @@ export const Registrations = () => {
             </Card>
           )}
 
+          {eventId && <TribesPanel key={eventId} eventId={eventId} onGiven={() => people.reload()} />}
+
           {failure && !modalOpen && (
             <AlertBanner kind="error" className="mb-4">
               {failure}
@@ -415,6 +420,11 @@ export const Registrations = () => {
                               <span className="block text-[14px] font-semibold text-console-text">
                                 {p.attendee_name}
                               </span>
+                              {p.tribe && (
+                                <span className="mt-0.5 block">
+                                  <TribeChip tribe={p.tribe} />
+                                </span>
+                              )}
                               <span className="block text-[12px] text-console-muted">
                                 {[p.attendee_gender, p.attendee_age ? `${p.attendee_age}` : '']
                                   .filter(Boolean)

@@ -16,6 +16,7 @@ import { Avatar } from '../../../src/ui/cards';
 import { Button } from '../../../src/ui/Button';
 import { ChipRow, SearchField, TextField } from '../../../src/ui/inputs';
 import { BackHeader, EmptyState, SectionTitle, Sheet, Skeleton } from '../../../src/ui/screen';
+import { inkOn } from '../../../src/theme/ink';
 import { ELEVATION } from '../../../src/theme/tokens';
 
 /**
@@ -455,6 +456,16 @@ function PersonCard({
       <Text className="font-ui text-[13px] leading-4 text-ink-3">{about}</Text>
       <View className="flex-row flex-wrap items-center gap-2">
         <StatusChip {...standing(person)} />
+        {!!person.tribe && (
+          <View className="rounded-full px-2.5 py-1" style={{ backgroundColor: person.tribe.colour }}>
+            <Text
+              className="font-ui-b text-[12px] leading-4"
+              style={{ color: inkOn(person.tribe.colour, person.tribe.ink) }}
+            >
+              {person.tribe.name}
+            </Text>
+          </View>
+        )}
         {!!phone && (
           <Text
             accessibilityRole="link"
