@@ -379,7 +379,7 @@ def _name_lines(name, room, w):
     return list(lines), _fit(longer, room, int(w * 0.085), 26)
 
 
-def _badge(card, layout, palette, photo, name, role):
+def _badge(card, layout, palette, photo, name, role, role_colour=None):
     """The white badge with the photo, the name and their place; a dark card tilted behind."""
     w = layout.badge_w
     h = int(w * 1.39)
@@ -439,7 +439,7 @@ def _badge(card, layout, palette, photo, name, role):
     if role:
         role_font = _bold(int(w * 0.068), 700)
         draw.text((text_x, ny + int(name_font.size * 0.13)), _ellipsize(role, role_font, room),
-                  font=role_font, fill=palette.accent, anchor='lt')
+                  font=role_font, fill=role_colour or palette.accent, anchor='lt')
 
     # Our mark in the corner.
     try:
@@ -562,20 +562,35 @@ def _when_where(card, layout, event, centre_x, date_y):
 # ── The card ─────────────────────────────────────────────────────────────────
 
 def role_line(registration):
-    """What goes under the name: their tribe (`events.tribes`); without one, Guest,
-    Leader, or their parish or province."""
+    """
+    What goes under the name: their tribe (`events.tribes`), and the colour to
+    write it in. Nothing until they have one: the line is the tribe's alone.
+    """
     from .coming_card import _clean
-    tribe = _clean(getattr(registration, 'tribe', '') or '')
-    if tribe:
-        return tribe
-    if getattr(registration, 'is_guest', False):
-        return 'Guest'
-    if getattr(registration, 'attending_as_leader', False):
-        return 'Leader'
-    place = _clean(registration.attendee_parish or '')
-    if not place and getattr(registration, 'node_id', None):
-        place = _clean(registration.node.name)
-    return place or 'Delegate'
+    tribe = registration.tribe if getattr(registration, 'tribe_id', None) else None
+    if tribe is None:
+        return '', None
+    return _clean(tribe.name), _readable_on_white(tribe.colour)
+
+
+def _readable_on_white(colour):
+    """`colour` ('#RRGGBB') as an RGB tuple, darkened until it reads on the white badge."""
+    try:
+        rgb = tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+    except (TypeError, ValueError):
+        return None
+
+    def luminance(c):
+        def channel(v):
+            v /= 255
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+        r, g, b = (channel(v) for v in c)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    # 3:1 against white, what large bold text needs.
+    while (1.05 / (luminance(rgb) + 0.05)) < 3 and any(rgb):
+        rgb = tuple(int(v * 0.85) for v in rgb)
+    return rgb
 
 
 def render(registration, *, phrase, theme, shape, photo, link):
@@ -595,7 +610,8 @@ def render(registration, *, phrase, theme, shape, photo, link):
     _brand(card, layout, region)
 
     name = _clean(registration.attendee_name)
-    bx, by, bw, bh = _badge(card, layout, palette, photo, name, role_line(registration))
+    role, role_colour = role_line(registration)
+    bx, by, bw, bh = _badge(card, layout, palette, photo, name, role, role_colour)
     # From the top edge: on a status the app's bar covers the end of it.
     _lanyard(card, palette, -10, bx + bw // 2, by + 33)
 

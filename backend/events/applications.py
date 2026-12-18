@@ -136,6 +136,14 @@ def can_take_cash(user, event):
     return sees_whole_event(user, event, Perm.REGISTRATIONS_CASH)
 
 
+def can_manage_tribes(user, event):
+    """
+    May `user` make `event`'s tribes and give people theirs? The Registration
+    Department (`registrations.tribes`) where the event is held, or above it.
+    """
+    return sees_whole_event(user, event, Perm.REGISTRATIONS_TRIBES)
+
+
 def can_decide(user, registration):
     """May `user` confirm or decline this application?"""
     if not user or not user.is_authenticated:

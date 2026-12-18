@@ -160,6 +160,34 @@ POST /api/v1/events/desk/registrations/<id>/checkin/        let them in (confirm
 POST /api/v1/events/desk/registrations/<id>/decline/        {"reason": "..."}
 ```
 
+## Tribes
+
+Everyone registered for an event is put in a tribe, and each tribe has its own
+colour. The Registration Department runs them (permission
+`registrations.tribes`, migration `identity/0011`); other desk users only see
+them.
+
+1. Console → Registration desk → pick the event. The **Tribes** card is under
+   "Where they come from".
+2. **Add the Faith Tribe tribes** makes AYỌ̀, ỌṄỤ, MURNA, IDARA, OGHỌGHỌ,
+   SIMCHA and CHARA in one go, each in a different colour. **New tribe** adds
+   any other: type the name and pick a colour (or **Random**).
+3. Click a tribe to rename it or change its colour. A tribe can be removed
+   only while nobody is in it.
+4. From the moment an event has tribes, everyone who registers is put in one
+   at random, taken from the tribes with the fewest people so they stay even.
+   Their tribe is in the "registration received" email and on their ticket.
+5. People who registered before the tribes existed are counted under the
+   card. **Give them a tribe at random** puts each in one the same way, then
+   emails them and sends a message in the app. Nobody who already has a tribe
+   is moved.
+
+The tribe shows on the ticket in the app and on the website from the moment
+it is given, confirmed or not; on the "I'm attending" badge under the full
+name, in its colour; on each row of the desk; and in the spreadsheet.
+Code: `backend/events/tribes.py`; endpoints `desk/events/<id>/tribes/`,
+`desk/events/<id>/tribes/give/` and `desk/tribes/<id>/`.
+
 ## The "I'm attending" badge
 
 The card a teen makes from their ticket is now, by default, a **badge**: their
@@ -169,7 +197,8 @@ sparkles. Along the top, the **RCCG seal**, the **Faith Tribe** logo and the
 under them. Beside the badge: "I'll be" in script, **ATTENDING** in yellow, the
 event's name in white, its theme, and a line inviting friends. Under it all,
 the **date**, the **venue and time**, and the event's link. The badge shows the
-teen's first name and their parish (or "Guest", or "Leader").
+teen's full name (on two lines when long) and, under it, their **tribe** in the
+tribe's colour; nothing there until they have one.
 
 Drawn by `backend/events/coming_badge.py`. Fonts: **Montserrat** and
 **Sacramento**, both under the SIL Open Font License (licences in

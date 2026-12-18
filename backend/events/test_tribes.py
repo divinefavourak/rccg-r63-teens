@@ -1,13 +1,18 @@
-"""Tribes (`events.tribes`) and migration 0017, which put those already registered in one."""
-from importlib import import_module
+"""
+Tribes (`events/tribes.py`, the desk's tribe views): the registration
+department makes them, everyone new is put in one, and those already
+registered are given one and told.
+"""
 from unittest import mock
 
-from django.apps import apps
-from django.test import TestCase
+from django.core import mail
+from django.test import override_settings
 
 from events import tribes
-from events.models import EventRegistration
+from events.models import EventRegistration, Tribe
+from events.test_applications import DESK, ApplicationTestCase
 from events.test_registration_ownership import make_event
+from notifications.models import Notification
 
 
 def register(event, n, **extra):
@@ -16,53 +21,166 @@ def register(event, n, **extra):
         attendee_phone='08030000000', **extra)
 
 
-class TribeTests(TestCase):
-    def setUp(self):
-        self.event = make_event(title='Camp Out')
+def make_tribes(event, names=tribes.SUGGESTED):
+    return [tribes.create(event, name) for name in names]
 
-    def test_the_tribes_fill_evenly(self):
+
+class TribeRuleTests(ApplicationTestCase):
+    def test_no_tribe_while_the_event_has_none(self):
+        self.assertIsNone(register(self.event, 1).tribe)
+
+    def test_everyone_new_gets_a_tribe_and_they_stay_even(self):
+        made = make_tribes(self.event)
         given = [register(self.event, n).tribe for n in range(16)]
-        # Every tribe once before any twice, and so on.
-        self.assertEqual(sorted(given[:7]), sorted(tribes.TRIBES))
-        self.assertEqual(sorted(given[7:14]), sorted(tribes.TRIBES))
-        self.assertEqual(len(set(given[14:])), 2)
+        self.assertTrue(all(given))
+        # Every tribe once before any twice.
+        self.assertEqual(set(given[:7]), set(made))
+        self.assertEqual(set(given[7:14]), set(made))
 
     def test_the_tribe_is_drawn_at_random(self):
-        seen = {tribes.emptiest({}) for _ in range(200)}
-        self.assertEqual(seen, set(tribes.TRIBES))
-        # Only from those with the fewest people.
-        full = {tribe: 1 for tribe in tribes.TRIBES if tribe != 'IDARA'}
-        self.assertEqual({tribes.emptiest(full) for _ in range(50)}, {'IDARA'})
+        make_tribes(self.event)
+        seen = {tribes.pick(self.event.id).name for _ in range(200)}
+        self.assertEqual(seen, set(tribes.SUGGESTED))
+
+    def test_a_cancelled_place_does_not_count(self):
+        first, second = make_tribes(self.event, ['A', 'B'])
+        gone = register(self.event, 1, tribe=first)
+        gone.status = EventRegistration.Status.CANCELLED
+        gone.save()
+        register(self.event, 2, tribe=second)
+        self.assertEqual(tribes.pick(self.event.id), first)
 
     def test_each_event_has_its_own_tribes(self):
-        for n in range(7):
-            register(self.event, n)
+        make_tribes(self.event, ['A'])
         other = make_event(title='Retreat')
-        for n in range(7, 14):
-            register(other, n)
-        for event in (self.event, other):
-            given = EventRegistration.objects.filter(event=event).values_list('tribe', flat=True)
-            self.assertEqual(sorted(given), sorted(tribes.TRIBES))
+        self.assertIsNone(register(other, 1).tribe)
 
-    def test_a_cancelled_place_frees_its_tribe(self):
-        first = register(self.event, 1)
-        first.status = EventRegistration.Status.CANCELLED
-        first.save()
-        with mock.patch('events.tribes.random.choice', side_effect=lambda options: options[0]):
-            self.assertEqual(register(self.event, 2).tribe, 'AYỌ̀')
+    def test_new_tribes_take_different_colours(self):
+        made = make_tribes(self.event)
+        colours = [tribe.colour for tribe in made]
+        self.assertEqual(len(set(colours)), 7)
+        self.assertTrue(all(colour in tribes.PALETTE for colour in colours))
 
-    def test_a_tribe_is_kept_when_a_registration_changes(self):
-        registration = register(self.event, 1, tribe='CHARA')
-        registration.attendee_name = 'Someone Else'
-        registration.save()
-        registration.refresh_from_db()
-        self.assertEqual(registration.tribe, 'CHARA')
+    def test_names_and_colours_are_checked(self):
+        tribes.create(self.event, 'Chara', '#123456')
+        with self.assertRaises(tribes.TribeError):
+            tribes.create(self.event, 'CHARA')
+        with self.assertRaises(tribes.TribeError):
+            tribes.create(self.event, '   ')
+        with self.assertRaises(tribes.TribeError):
+            tribes.create(self.event, 'Idara', 'red')
 
-    def test_the_migration_puts_those_already_registered_in_tribes(self):
-        people = [register(self.event, n) for n in range(3)]
-        EventRegistration.objects.update(tribe='')
-        migration = import_module('events.migrations.0017_registration_tribe')
-        migration.put_everyone_in_a_tribe(apps, None)
-        given = [EventRegistration.objects.get(pk=r.pk).tribe for r in people]
-        self.assertEqual(len(set(given)), 3)
-        self.assertTrue(set(given) <= set(tribes.TRIBES))
+    def test_a_tribe_with_people_in_it_stays(self):
+        tribe, = make_tribes(self.event, ['A'])
+        register(self.event, 1)
+        with self.assertRaises(tribes.TribeError):
+            tribes.remove(tribe)
+        empty = tribes.create(self.event, 'B')
+        tribes.remove(empty)
+        self.assertFalse(Tribe.objects.filter(pk=empty.pk).exists())
+
+
+@override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+class GivingTribesTests(ApplicationTestCase):
+    def setUp(self):
+        super().setUp()
+        self.earlier = [register(self.event, n) for n in range(5)]
+        gone = register(self.event, 9)
+        gone.status = EventRegistration.Status.CANCELLED
+        gone.save()
+        self.gone = gone
+
+    def give(self, user=None):
+        self.client.force_authenticate(user or self.desk)
+        real = tribes.tell
+        with mock.patch('events.tribes.tell', side_effect=lambda ids: real(ids, wait=True)), \
+                self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(f'{DESK}/events/{self.event.id}/tribes/give/')
+
+    def test_the_desk_makes_tribes_with_colours(self):
+        self.client.force_authenticate(self.desk)
+        response = self.client.post(f'{DESK}/events/{self.event.id}/tribes/',
+                                    {'name': 'AYỌ̀', 'colour': '#c62828'}, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual((response.data['name'], response.data['colour']), ('AYỌ̀', '#C62828'))
+        response = self.client.post(f'{DESK}/events/{self.event.id}/tribes/', {'name': 'ỌṄỤ'},
+                                    format='json')
+        self.assertRegex(response.data['colour'], r'^#[0-9A-F]{6}$')
+        tribe_id = response.data['id']
+        response = self.client.patch(f'{DESK}/tribes/{tribe_id}/', {'colour': '#2E7D32'},
+                                     format='json')
+        self.assertEqual(response.data['colour'], '#2E7D32')
+        listed = self.client.get(f'{DESK}/events/{self.event.id}/tribes/').data
+        self.assertEqual([t['name'] for t in listed['tribes']], ['AYỌ̀', 'ỌṄỤ'])
+        self.assertEqual(listed['without_tribe'], 5)
+        self.assertTrue(listed['can_manage'])
+
+    def test_only_the_registration_department_makes_and_gives_tribes(self):
+        make_tribes(self.event, ['A'])
+        self.apply()  # Someone in the coordinator's province, so the event is theirs to see.
+        self.client.force_authenticate(self.coordinator)
+        listed = self.client.get(f'{DESK}/events/{self.event.id}/tribes/')
+        self.assertEqual(listed.status_code, 200)
+        self.assertFalse(listed.data['can_manage'])
+        response = self.client.post(f'{DESK}/events/{self.event.id}/tribes/', {'name': 'B'},
+                                    format='json')
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.give(self.coordinator).status_code, 404)
+        for registration in self.earlier:
+            registration.refresh_from_db()
+            self.assertIsNone(registration.tribe)
+
+    def test_giving_tribes_needs_tribes(self):
+        response = self.give()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('tribes first', response.data['detail'])
+
+    def test_everyone_without_a_tribe_gets_one_and_is_told(self):
+        made = make_tribes(self.event)
+        response = self.give()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['given'], 5)
+        self.assertEqual(response.data['without_tribe'], 0)
+        given = {}
+        for registration in self.earlier:
+            registration.refresh_from_db()
+            self.assertIn(registration.tribe, made)
+            self.assertIsNotNone(registration.tribe_given_at)
+            given.setdefault(registration.tribe_id, 0)
+            given[registration.tribe_id] += 1
+        # Five people, seven tribes: five different ones.
+        self.assertEqual(len(given), 5)
+        self.gone.refresh_from_db()
+        self.assertIsNone(self.gone.tribe)
+        told = [m for m in mail.outbox if m.subject.startswith('Your tribe for')]
+        self.assertEqual(len(told), 5)
+        first = self.earlier[0]
+        message = next(m for m in told if first.attendee_email in m.to)
+        self.assertIn(first.tribe.name, message.subject)
+        self.assertIn(first.tribe.colour, message.alternatives[0][0])
+        # Pressed again: nobody is moved or told twice.
+        mail.outbox.clear()
+        self.assertEqual(self.give().data['given'], 0)
+        self.assertEqual(mail.outbox, [])
+
+    def test_their_app_shows_the_tribe_before_they_are_confirmed(self):
+        mine = self.apply_as_guest()
+        self.assertEqual(mine.status, EventRegistration.Status.PENDING)
+        make_tribes(self.event, ['CHARA'])
+        self.give()
+        self.client.force_authenticate(self.guest)
+        ticket = self.client.get(f'/api/v1/events/registrations/{mine.id}/').data
+        self.assertEqual(ticket['tribe']['name'], 'CHARA')
+        self.assertRegex(ticket['tribe']['colour'], r'^#[0-9A-F]{6}$')
+        self.assertTrue(Notification.objects.filter(
+            user=self.guest, title='You are in CHARA!').exists())
+
+    def test_someone_registering_later_has_their_tribe_in_the_email(self):
+        make_tribes(self.event, ['SIMCHA'])
+        mail.outbox.clear()
+        mine = self.apply()
+        self.assertEqual(mine.tribe.name, 'SIMCHA')
+        self.client.force_authenticate(self.desk)
+        rows = self.client.get(f'{DESK}/registrations/', {'event': self.event.id}).data['results']
+        row = next(r for r in rows if r['id'] == str(mine.id))
+        self.assertEqual(row['tribe']['name'], 'SIMCHA')

@@ -14,6 +14,10 @@ these views only ask them.
     POST desk/registrations/<id>/group-cash/ a coordinator's group paid in cash
     POST desk/registrations/<id>/decline/   with an optional `reason`
     POST desk/registrations/<id>/checkin/   let them in: a separate step
+    GET  desk/events/<id>/tribes/           the event's tribes, and who has none
+    POST desk/events/<id>/tribes/           make a tribe: `name`, `colour` (else one at random)
+    POST desk/events/<id>/tribes/give/      a tribe for everyone who has none
+    PATCH/DELETE desk/tribes/<id>/          rename it or change its colour; remove an empty one
 """
 import csv
 import uuid
@@ -29,8 +33,8 @@ from rest_framework.views import APIView
 from identity.authorization import HasPermission, has_any_permission
 from identity.permissions_registry import Perm
 
-from . import applications, batches, checkin
-from .models import Event, EventRegistration, RegistrationBatch
+from . import applications, batches, checkin, tribes
+from .models import Event, EventRegistration, RegistrationBatch, Tribe
 from .serializers import EventRegistrationListSerializer
 
 Approval = EventRegistration.Approval
@@ -97,6 +101,7 @@ class DeskEventView(APIView):
             'by_province': applications.by_province(mine),
             'can_approve': has_any_permission(request.user, Perm.REGISTRATIONS_APPROVE),
             'can_check_in': has_any_permission(request.user, Perm.EVENTS_CHECKIN),
+            'can_manage_tribes': applications.can_manage_tribes(request.user, event),
             # The registration department and the regional coordinator see
             # everyone; a province coordinator, their own people.
             'whole_event': applications.sees_whole_event(request.user, event),
@@ -108,7 +113,7 @@ def filtered(request):
     params = request.query_params
     queryset = applications.desk_queryset(
         request.user,
-        EventRegistration.objects.select_related('event', 'node', 'batch', 'bed', 'bed__hostel'),
+        EventRegistration.objects.select_related('event', 'node', 'batch', 'bed', 'bed__hostel', 'tribe'),
     )
     event = params.get('event')
     if event:
@@ -391,6 +396,7 @@ _DESK_REFUSALS = {
 _COLUMNS = [
     ('Ticket', lambda r: r.registration_id),
     ('Name', lambda r: r.attendee_name),
+    ('Tribe', lambda r: r.tribe.name if r.tribe_id else ''),
     ('Gender', lambda r: r.attendee_gender),
     ('Age', lambda r: r.attendee_age or ''),
     ('Phone', lambda r: r.attendee_phone),
@@ -438,3 +444,99 @@ class DeskExportView(APIView):
         for registration in rows.iterator(chunk_size=500):
             writer.writerow([_cell(get(registration)) for _, get in _COLUMNS])
         return response
+
+
+# ── Tribes ───────────────────────────────────────────────────────────────────
+
+def _tribe(tribe, count=None):
+    return {
+        'id': str(tribe.id),
+        'name': tribe.name,
+        'colour': tribe.colour,
+        'member_count': tribe.member_count if count is None else count,
+    }
+
+
+def _tribes_payload(user, event):
+    return {
+        'tribes': [_tribe(tribe) for tribe in tribes.with_counts(event)],
+        'without_tribe': tribes.without_tribe(event).count(),
+        'can_manage': applications.can_manage_tribes(user, event),
+        'suggested': list(tribes.SUGGESTED),
+    }
+
+
+def _refused(exc):
+    return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class DeskTribesView(APIView):
+    """An event's tribes, with how many are in each; the registration department makes them."""
+
+    permission_classes = _DESK
+
+    def get(self, request, pk):
+        event = _desk_event(request, pk)
+        if event is None:
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(_tribes_payload(request.user, event))
+
+    def post(self, request, pk):
+        event = _desk_event(request, pk)
+        if event is None or not applications.can_manage_tribes(request.user, event):
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            tribe = tribes.create(event, request.data.get('name'), request.data.get('colour'))
+        except tribes.TribeError as exc:
+            return _refused(exc)
+        return Response(_tribe(tribe, 0), status=status.HTTP_201_CREATED)
+
+
+class DeskGiveTribesView(APIView):
+    """Everyone registered with no tribe gets one at random, and is told by email and in the app."""
+
+    permission_classes = _DESK
+
+    def post(self, request, pk):
+        event = _desk_event(request, pk)
+        if event is None or not applications.can_manage_tribes(request.user, event):
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            given = tribes.give_missing(event)
+        except tribes.TribeError as exc:
+            return _refused(exc)
+        return Response({'given': given, **_tribes_payload(request.user, event)})
+
+
+class DeskTribeView(APIView):
+    """One tribe: rename it, change its colour, or remove it while nobody is in it."""
+
+    permission_classes = _DESK
+
+    def _tribe(self, request, pk):
+        tribe = Tribe.objects.select_related('event', 'event__scope_node').filter(pk=pk).first()
+        if tribe is None or _desk_event(request, tribe.event_id) is None:
+            return None
+        if not applications.can_manage_tribes(request.user, tribe.event):
+            return None
+        return tribe
+
+    def patch(self, request, pk):
+        tribe = self._tribe(request, pk)
+        if tribe is None:
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            tribes.update(tribe, request.data.get('name'), request.data.get('colour'))
+        except tribes.TribeError as exc:
+            return _refused(exc)
+        return Response(_tribe(tribe, tribe.members.exclude(status='cancelled').count()))
+
+    def delete(self, request, pk):
+        tribe = self._tribe(request, pk)
+        if tribe is None:
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            tribes.remove(tribe)
+        except tribes.TribeError as exc:
+            return _refused(exc)
+        return Response(status=status.HTTP_204_NO_CONTENT)

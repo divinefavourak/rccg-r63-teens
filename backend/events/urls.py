@@ -22,6 +22,11 @@ urlpatterns = [
     # totals, and confirming applications. `registrations.view` and up.
     path('desk/events/', desk_views.DeskEventsView.as_view(), name='desk-events'),
     path('desk/events/<uuid:pk>/', desk_views.DeskEventView.as_view(), name='desk-event'),
+    path('desk/events/<uuid:pk>/tribes/', desk_views.DeskTribesView.as_view(),
+         name='desk-tribes'),
+    path('desk/events/<uuid:pk>/tribes/give/', desk_views.DeskGiveTribesView.as_view(),
+         name='desk-give-tribes'),
+    path('desk/tribes/<uuid:pk>/', desk_views.DeskTribeView.as_view(), name='desk-tribe'),
     path('desk/registrations/', desk_views.DeskRegistrationsView.as_view(),
          name='desk-registrations'),
     path('desk/registrations/export/', desk_views.DeskExportView.as_view(),

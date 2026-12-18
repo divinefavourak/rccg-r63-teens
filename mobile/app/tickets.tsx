@@ -172,6 +172,14 @@ function TicketRow({
             {where}
           </Text>
         )}
+        {!!ticket.tribe && (
+          <View className="flex-row items-center gap-1.5">
+            <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: ticket.tribe.colour }} />
+            <Text numberOfLines={1} className="font-ui-sb text-[12px] leading-4 text-ink-1">
+              Tribe {ticket.tribe.name}
+            </Text>
+          </View>
+        )}
         <Text
           numberOfLines={1}
           className={`font-ui-md text-[12px] leading-4 ${

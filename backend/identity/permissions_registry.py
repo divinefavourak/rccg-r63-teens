@@ -68,6 +68,9 @@ class Perm:
     # Taking money in cash at the venue and marking the place paid. The
     # Registration Department alone: coordinators confirm, the desk takes money.
     REGISTRATIONS_CASH = 'registrations.cash'
+    # Making an event's tribes, with their colours, and giving everyone
+    # registered a tribe (`events/tribes.py`). The Registration Department.
+    REGISTRATIONS_TRIBES = 'registrations.tribes'
 
 
 # (code, human label) — the full registered vocabulary for this phase.
@@ -97,6 +100,7 @@ REGISTRY = [
     (Perm.REGISTRATIONS_VIEW, 'See who registered or applied for events, with the totals'),
     (Perm.REGISTRATIONS_APPROVE, 'Confirm or decline applications to come to an event'),
     (Perm.REGISTRATIONS_CASH, 'Take payment in cash at the venue'),
+    (Perm.REGISTRATIONS_TRIBES, 'Make tribes and give people their tribe'),
 ]
 
 ALL_PERMISSION_CODES = [code for code, _ in REGISTRY]
@@ -233,11 +237,12 @@ ROLE_SEED = [
         'label': 'Registration Department',
         'description': 'Sees who registered or applied for events, confirms '
                        'applications and guests, takes cash at the venue, '
-                       'and checks people in.',
+                       'makes the tribes, and checks people in.',
         'allowed_node_types': [_NATIONAL, _REGION],
         'permissions': [
             Perm.HIERARCHY_VIEW, Perm.EVENTS_VIEW, Perm.EVENTS_CHECKIN,
             Perm.REGISTRATIONS_VIEW, Perm.REGISTRATIONS_APPROVE, Perm.REGISTRATIONS_CASH,
+            Perm.REGISTRATIONS_TRIBES,
         ],
         'is_system': True,
     },

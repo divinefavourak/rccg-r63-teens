@@ -495,9 +495,22 @@ export interface Favorite {
  * (`EventRegistrationDetailSerializer`). `registration_id` is the human code
  * printed on the ticket and encoded in its QR.
  */
+/** A tribe at an event (`events/tribes.py`): its name, shown in its colour. */
+export interface TribeBrief {
+  id: string;
+  name: string;
+  /** '#RRGGBB' */
+  colour: string;
+}
+
 export interface EventRegistration {
   id: string;
   registration_id: string;
+  /**
+   * Their tribe at the event, from the moment they have one, confirmed or not.
+   * Null before; absent from servers before tribes were added.
+   */
+  tribe?: TribeBrief | null;
   event: string;
   event_detail: EventListItem | null;
   attendee_name: string;
@@ -735,6 +748,8 @@ export interface DeskEventDetail extends DeskEvent {
 export interface DeskRegistration {
   id: string;
   registration_id: string;
+  /** Their tribe, in its colour; null until they have one. */
+  tribe?: TribeBrief | null;
   event: string;
   event_title: string;
   approval_status: ApprovalStatus;

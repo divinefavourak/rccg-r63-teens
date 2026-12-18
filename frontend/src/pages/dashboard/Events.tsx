@@ -7,6 +7,8 @@ import { Link, useNavigate } from 'react-router-dom';
 interface Registration {
     id: string;
     registration_id: string;
+    /** Their tribe at the event, in its colour, from the moment they have one. */
+    tribe?: { id: string; name: string; colour: string } | null;
     event: string;
     event_title: string;
     attendee_name: string;
@@ -202,9 +204,22 @@ const DashboardEvents = () => {
 
                                     {/* Ticket ID + actions */}
                                     <div className="flex items-center justify-between pt-3 border-t border-gray-100 dark:border-gray-700">
-                                        <div>
-                                            <p className="text-xs text-gray-400 mb-0.5">Ticket ID</p>
-                                            <p className="font-mono text-sm font-bold text-gray-700 dark:text-gray-300">{reg.registration_id}</p>
+                                        <div className="flex items-start gap-5">
+                                            <div>
+                                                <p className="text-xs text-gray-400 mb-0.5">Ticket ID</p>
+                                                <p className="font-mono text-sm font-bold text-gray-700 dark:text-gray-300">{reg.registration_id}</p>
+                                            </div>
+                                            {reg.tribe && (
+                                                <div>
+                                                    <p className="text-xs text-gray-400 mb-0.5">Your tribe</p>
+                                                    <span
+                                                        className="inline-block rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
+                                                        style={{ backgroundColor: reg.tribe.colour }}
+                                                    >
+                                                        {reg.tribe.name}
+                                                    </span>
+                                                </div>
+                                            )}
                                         </div>
                                         <div className="flex items-center gap-2">
                                             {reg.checked_in_at && (
