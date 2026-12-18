@@ -189,9 +189,21 @@ def desk_queryset(user, queryset=None):
 
 
 def desk_events(user):
-    """The events with anyone in them this user may see at the desk."""
+    """
+    The events with anyone in them this user may see at the desk; and, for the
+    registration department, every event still to come that they make the
+    tribes for, so the tribes can be set up before the first person registers.
+    """
     regs = desk_queryset(user)
-    return Event.objects.filter(pk__in=regs.values('event_id'))
+    shown = Q(pk__in=regs.values('event_id'))
+    if user and user.is_authenticated and (
+            user.is_superuser or has_any_permission(user, Perm.REGISTRATIONS_TRIBES)):
+        upcoming = Event.objects.filter(end_datetime__gt=timezone.now()).exclude(
+            status=Event.Status.ARCHIVED).select_related('scope_node')
+        ready = [event.pk for event in upcoming if can_manage_tribes(user, event)]
+        if ready:
+            shown |= Q(pk__in=ready)
+    return Event.objects.filter(shown)
 
 
 def totals(queryset):

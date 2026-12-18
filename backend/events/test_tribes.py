@@ -184,3 +184,20 @@ class GivingTribesTests(ApplicationTestCase):
         rows = self.client.get(f'{DESK}/registrations/', {'event': self.event.id}).data['results']
         row = next(r for r in rows if r['id'] == str(mine.id))
         self.assertEqual(row['tribe']['name'], 'SIMCHA')
+
+
+class TribesBeforeAnyoneRegistersTests(ApplicationTestCase):
+    def test_the_department_sets_up_tribes_before_the_first_registration(self):
+        self.client.force_authenticate(self.desk)
+        listed = self.client.get(f'{DESK}/events/').data
+        self.assertIn(str(self.event.id), [e['id'] for e in listed])
+        response = self.client.post(f'{DESK}/events/{self.event.id}/tribes/', {'name': 'IDARA'},
+                                    format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        # The first to register is put in it.
+        self.assertEqual(self.apply().tribe.name, 'IDARA')
+
+    def test_a_coordinator_still_sees_only_events_with_their_people(self):
+        self.client.force_authenticate(self.coordinator)
+        listed = self.client.get(f'{DESK}/events/').data
+        self.assertNotIn(str(self.event.id), [e['id'] for e in listed])
