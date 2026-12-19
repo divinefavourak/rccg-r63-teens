@@ -1053,7 +1053,7 @@ function Moment({
                 ? ` ${days}-day milestone.`
                 : ''),
       );
-      if (!still) {
+      if (!quiet) {
         slam.value = withSequence(
           withTiming(1, { duration: 90, ...TIMING }),
           withSpring(0, { damping: 6, stiffness: 240, reduceMotion: NEVER }),
@@ -1090,10 +1090,24 @@ function Moment({
     } else {
       return;
     }
-    after.value = withDelay(still ? 0 : 260, withTiming(1, { duration: 380, ...TIMING }), NEVER);
+    after.value = withDelay(quiet ? 0 : 260, withTiming(1, { duration: 380, ...TIMING }), NEVER);
     // Runs on each change of phase; the shared values are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
+
+  // Reduce motion switched on after the landing: stop whatever is still
+  // moving (the wings opening, the trophy's pop, the flare) at its end state.
+  useEffect(() => {
+    if (!stillNow || phase !== 'landed') return;
+    const settle = (v: SharedValue<number>, to: number) => {
+      cancelAnimation(v);
+      v.value = to;
+    };
+    [slam, flare, shake].forEach((v) => settle(v, 0));
+    [burst, wave1, wave2, ignite, change, wings, trophy, badge, after].forEach((v) => settle(v, 1));
+    // The shared values are stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stillNow, phase]);
 
   // A stretch of time: a rising tick and a light tap on each beat (a week of
   // the month, a month of the season, the half year or the year).
