@@ -3,6 +3,8 @@ import { Text, View, type ViewProps } from 'react-native';
 import { Image } from 'expo-image';
 
 import { Icon, type IconName } from '../components/Icon';
+import { StreakFire } from '../components/StreakFire';
+import { fireTier } from '../data/fireTiers';
 import { Drawing, DrawingIn, Object3D, type DrawingName, type ObjectName } from './art';
 import { Press } from './Press';
 import { useTokens } from '../theme/ThemeProvider';
@@ -216,10 +218,13 @@ export const WeekPill = memo(function WeekPill({
  * never threatens loss (12-gamification.md).
  */
 export function StreakCard({
+  days,
   title,
   message,
   week,
 }: {
+  /** The current run: it picks the colour of the fire. */
+  days: number;
   /** "12-day streak" */
   title: string;
   message: string;
@@ -229,8 +234,13 @@ export function StreakCard({
   return (
     <PopCard colour="amber" className="w-full gap-4">
       <View className="flex-row items-center gap-3">
-        <Object3D name="fire" size={56} />
+        <StreakFire days={days} size={56} />
         <View className="flex-1 gap-1">
+          {days >= 10 && (
+            <Text className="font-ui-md text-[12px] uppercase leading-4 tracking-[0.96px] text-pop-on">
+              {fireTier(days).name} {fireTier(days).emoji}
+            </Text>
+          )}
           <Text className="font-ui-b text-[17px] leading-6 text-pop-on">{title}</Text>
           <Text className="font-ui text-[14px] leading-5 text-pop-on">{message}</Text>
         </View>

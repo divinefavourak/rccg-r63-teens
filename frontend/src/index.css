@@ -179,6 +179,24 @@
 }
 
 /*
+  The 200-day "Glory Fire" (components/site/fireTiers.ts): the streak flame
+  cycles through every colour of fire. With reduced motion it holds still on
+  its first colour (the global rule below stops it).
+*/
+@keyframes fireGlory {
+  from {
+    filter: hue-rotate(0deg) saturate(1.3) brightness(1.1);
+  }
+  to {
+    filter: hue-rotate(360deg) saturate(1.3) brightness(1.1);
+  }
+}
+
+.fire-glory {
+  animation: fireGlory 2.2s linear infinite;
+}
+
+/*
   Height-auto expansion without measuring anything in JS. Animating
   grid-template-rows from 0fr to 1fr is the one CSS technique that transitions to
   an intrinsic height, which is what framer-motion's height:"auto" was doing —

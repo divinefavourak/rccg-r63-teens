@@ -25,6 +25,24 @@ Gamification in a discipleship product is spiritually dangerous if done careless
 - Every completed day plays the streak moment (`09-design-principles.md`): the count-up to today's number, with its own line at the milestones (7, 14, 30, 60, 100, 365), which also add a private milestone in Recognition.
 - The streak flame/leaf on Today is small and warm — a companion, not a taskmaster.
 
+### The fire's colours (2026-12-19)
+
+The streak fire changes colour as the current run grows. The colour follows the *current* run, so a reset goes back to the orange fire with the usual fresh-start words; the best run is still kept in Progress.
+
+| From day | Fire |
+|---|---|
+| 1 | 🔥 Spark (the original orange) |
+| 10 | ✨ Golden Fire |
+| 20 | ❤️‍🔥 Ruby Fire |
+| 40 | 🌸 Rose Fire |
+| 50 | 💜 Violet Fire |
+| 70 | 💙 Sapphire Fire |
+| 100 | 💚 Emerald Fire |
+| 150 | 💎 Diamond Fire |
+| 200 | 👑 Glory Fire (cycles through every colour) |
+
+Every 10th day is a milestone in the streak moment. On a day that reaches a new colour, the flame lands in its old colour and bursts into the new one, wings unfurl round it, and a "New fire unlocked" badge names it. On the other tens (30, 60, 80, 90, 110 …) a trophy rises beside the flame with a "30-day milestone" badge. The fire's colour also shows on the streak card, the Today header and Progress, which also names the next fire and how many days away it is. Sources: `mobile/src/data/fireTiers.ts` and `frontend/src/components/site/fireTiers.ts` (keep them in step).
+
 ## Streak reminder strategy
 
 Streaks are habit infrastructure, and habits need cues. Faith Tribe deliberately reminds teens before a streak expires — the pattern proven by Duolingo, Snapchat, and YouVersion — while rejecting those products' shame mechanics. The reminder is the friend who texts "coming tonight?"; it is never the debt collector.

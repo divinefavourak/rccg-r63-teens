@@ -17,8 +17,10 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Circle, Defs, Ellipse, Path, RadialGradient, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
 
+import { fireTier, milestoneFor, type FireTier, type Milestone } from '../data/fireTiers';
+import { Object3D } from '../ui/art';
 import { useReduceMotionSetting } from './Flame';
 import { useStreakSounds } from './streakSounds';
 
@@ -44,11 +46,15 @@ import { useStreakSounds } from './streakSounds';
  * spring: the final state fades in with a still flame, and the one success
  * haptic stays.
  *
+ * The fire's colour follows the streak (`data/fireTiers.ts`). Every 10th day
+ * is a milestone: on a day that reaches a new colour the flame lands in its
+ * old colour and bursts into the new one, wings unfurl round it and the new
+ * fire is named; on the other tens a trophy rises beside it.
+ *
  * Sound (`streakSounds.ts`): a rising tick for each step of the count and a
  * whoosh-and-chime on landing. It respects the silent switch, and stays quiet
  * while a talk is playing.
  */
-const FIRE = require('../../assets/fire-celebrate.webp');
 
 const EASE_OUT = Easing.out(Easing.cubic);
 const EASE_IN_OUT = Easing.inOut(Easing.sin);
@@ -76,14 +82,14 @@ const GLOW_CY = STAGE_H - FLAME * 0.42;
 /** Where embers and sparks leave the flame. */
 const FLAME_CY = STAGE_H - FLAME * 0.45;
 
-const FIRE_COLOURS = ['#FFD166', '#FFB347', '#FF8C42', '#FFE8A3', '#FF6B35'];
 const MILESTONES = new Set([7, 14, 30, 60, 100, 365]);
 
 /** The line under the week, in the voice of `11-content-strategy.md`. */
-function message(days: number): string {
+function message(days: number, milestone: Milestone): string {
   if (days === 1) return 'Day one. Every fire starts with a spark.';
   if (days === 7) return 'A whole week! God sees it. 🌱';
-  if (MILESTONES.has(days)) return `${days} days of showing up. God sees it. 🌱`;
+  if (milestone?.kind === 'new-fire') return `${days} days in a row. Your fire burns a new colour. God sees it. 🌱`;
+  if (milestone || MILESTONES.has(days)) return `${days} days of showing up. God sees it. 🌱`;
   return 'Come back tomorrow to keep it burning.';
 }
 
@@ -138,7 +144,6 @@ type EmberSpec = {
   sway: number;
   phase: number;
   size: number;
-  color: string;
   delay: number;
   duration: number;
 };
@@ -149,13 +154,21 @@ const EMBERS: EmberSpec[] = Array.from({ length: 10 }, (_, i) => ({
   sway: 7 + ((i * 5) % 9),
   phase: i * 1.3,
   size: 3 + (i % 3),
-  color: FIRE_COLOURS[i % FIRE_COLOURS.length],
   delay: 300 + i * 170,
   duration: 1300 + ((i * 211) % 700),
 }));
 
 /** Embers off the flame, looping for as long as the moment stays. */
-const Ember = memo(function Ember({ x, rise, sway, phase, size, color, delay, duration }: EmberSpec) {
+const Ember = memo(function Ember({
+  x,
+  rise,
+  sway,
+  phase,
+  size,
+  color,
+  delay,
+  duration,
+}: EmberSpec & { color: string }) {
   const t = useSharedValue(0);
   useEffect(() => {
     t.value = withDelay(
@@ -190,7 +203,6 @@ const BURST = Array.from({ length: 22 }, (_, i) => ({
   angle: (i / 22) * Math.PI * 2 + (i % 2 ? 0.12 : -0.1),
   distance: 110 + ((i * 47) % 70),
   size: 4 + (i % 4),
-  color: FIRE_COLOURS[i % FIRE_COLOURS.length],
 }));
 
 const Spark = memo(function Spark({
@@ -199,7 +211,7 @@ const Spark = memo(function Spark({
   size,
   color,
   burst,
-}: (typeof BURST)[number] & { burst: SharedValue<number> }) {
+}: (typeof BURST)[number] & { color: string; burst: SharedValue<number> }) {
   const style = useAnimatedStyle(() => {
     const p = burst.value;
     return {
@@ -216,7 +228,7 @@ const Spark = memo(function Spark({
 });
 
 /** A shockwave ring out from the flame. */
-function Shockwave({ t, size }: { t: SharedValue<number>; size: number }) {
+function Shockwave({ t, size, color }: { t: SharedValue<number>; size: number; color: string }) {
   const style = useAnimatedStyle(() => ({
     opacity: t.value === 0 ? 0 : 0.7 * (1 - t.value),
     transform: [{ scale: 0.4 + 1.6 * t.value }],
@@ -233,11 +245,117 @@ function Shockwave({ t, size }: { t: SharedValue<number>; size: number }) {
           height: size,
           borderRadius: size / 2,
           borderWidth: 3,
-          borderColor: '#FFC857',
+          borderColor: color,
         },
         style,
       ]}
     />
+  );
+}
+
+// ─── Milestones ────────────────────────────────────────────────────────────
+
+/** One wing, drawn reaching right from its root at (0, 70). */
+const WING =
+  'M0 70 C14 34 54 6 112 4 C100 14 94 19 88 25 C104 24 114 27 120 32 C104 38 94 42 86 46 C100 48 108 53 112 60 C96 62 84 63 74 66 C84 72 88 79 88 88 C72 85 58 82 48 82 C52 90 52 98 48 106 C30 96 14 86 0 70 Z';
+const WING_W = 124;
+const WING_H = 110;
+/** The wings' roots sit either side of the flame, a little above its middle. */
+const WING_GAP = 34;
+const WING_TOP = STAGE_H - FLAME * 0.62 - 70;
+
+/** One wing. `dir` 1 reaches right; -1 is the same wing mirrored about its root. */
+function Wing({
+  dir,
+  open,
+  beat,
+  tier,
+}: {
+  dir: 1 | -1;
+  open: SharedValue<number>;
+  beat: SharedValue<number>;
+  tier: FireTier;
+}) {
+  const style = useAnimatedStyle(() => ({
+    opacity: Math.min(1, open.value * 1.6),
+    transform: [
+      { scaleX: dir * (0.2 + 0.8 * open.value) },
+      { scaleY: 0.4 + 0.6 * open.value },
+      // Folded up into the flame, opening out, then a slow beat.
+      { rotate: `${dir * (-(1 - open.value) * 40 - beat.value * 10)}deg` },
+    ],
+  }));
+  const id = `wing-${dir > 0 ? 'r' : 'l'}`;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          left: STAGE_W / 2 + dir * WING_GAP,
+          top: WING_TOP,
+          width: WING_W,
+          height: WING_H,
+          // Hinge at the root, where the wing meets the flame.
+          transformOrigin: '0px 70px',
+        },
+        style,
+      ]}
+    >
+      <Svg width={WING_W} height={WING_H}>
+        <Defs>
+          <LinearGradient id={id} x1="0" y1="1" x2="1" y2="0">
+            <Stop offset="0" stopColor={tier.accent} />
+            <Stop offset="1" stopColor="#FFFFFF" />
+          </LinearGradient>
+        </Defs>
+        <Path d={WING} fill={`url(#${id})`} />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+/**
+ * Wings for a new colour of fire: they unfurl out of the flame on landing,
+ * then beat slowly for as long as the moment stays.
+ */
+function Wings({ open, still, tier }: { open: SharedValue<number>; still: boolean; tier: FireTier }) {
+  const beat = useSharedValue(0);
+  useEffect(() => {
+    if (still) return;
+    beat.value = withDelay(
+      900,
+      withRepeat(
+        withTiming(1, { duration: 1100, easing: EASE_IN_OUT, reduceMotion: NEVER }),
+        -1,
+        true,
+        undefined,
+        NEVER,
+      ),
+      NEVER,
+    );
+    return () => cancelAnimation(beat);
+  }, [beat, still]);
+  return (
+    <>
+      <Wing dir={1} open={open} beat={beat} tier={tier} />
+      <Wing dir={-1} open={open} beat={beat} tier={tier} />
+    </>
+  );
+}
+
+/** A trophy that rises beside the flame on the other tens. */
+function Trophy({ t, still }: { t: SharedValue<number>; still: boolean }) {
+  const style = useAnimatedStyle(() => ({
+    opacity: Math.min(1, t.value * 1.5),
+    transform: still
+      ? []
+      : [{ translateY: (1 - t.value) * 40 }, { scale: 0.4 + 0.6 * t.value }, { rotate: `${(1 - t.value) * -20}deg` }],
+  }));
+  return (
+    <Animated.View pointerEvents="none" style={[styles.trophy, style]}>
+      <Object3D name="trophy" size={84} />
+    </Animated.View>
   );
 }
 
@@ -250,7 +368,17 @@ const DAY = 36;
  * This week, Sunday first. A streak of N ending today covers today and the
  * N − 1 days before it, so the ticked days follow from the number alone.
  */
-function Week({ days, ignite, still }: { days: number; ignite: SharedValue<number>; still: boolean }) {
+function Week({
+  days,
+  ignite,
+  still,
+  tier,
+}: {
+  days: number;
+  ignite: SharedValue<number>;
+  still: boolean;
+  tier: FireTier;
+}) {
   const today = new Date().getDay();
   const todayStyle = useAnimatedStyle(() => ({
     opacity: ignite.value > 0 ? Math.min(1, ignite.value * 2) : 0,
@@ -263,8 +391,8 @@ function Week({ days, ignite, still }: { days: number; ignite: SharedValue<numbe
         const done = i < today && today - i < days;
         return (
           <View key={i} style={styles.weekDay}>
-            <Text style={[styles.weekLetter, isToday && styles.weekLetterToday]}>{letter}</Text>
-            <View style={[styles.dayCircle, done && styles.dayDone]}>
+            <Text style={[styles.weekLetter, isToday && { color: tier.accent }]}>{letter}</Text>
+            <View style={[styles.dayCircle, done && { backgroundColor: tier.accent, borderColor: tier.accent }]}>
               {done ? (
                 <Svg width={16} height={16} viewBox="0 0 16 16">
                   <Path
@@ -278,9 +406,9 @@ function Week({ days, ignite, still }: { days: number; ignite: SharedValue<numbe
                 </Svg>
               ) : null}
               {isToday ? (
-                <Animated.View style={[styles.dayToday, todayStyle]}>
+                <Animated.View style={[styles.dayToday, { borderColor: tier.accent }, todayStyle]}>
                   <Image
-                    source={FIRE}
+                    source={tier.celebrate}
                     autoplay={!still}
                     cachePolicy="memory"
                     contentFit="contain"
@@ -379,6 +507,10 @@ function Moment({
 }) {
   const sounds = useStreakSounds();
   const days = streak != null && streak > 0 ? streak : null;
+  const tier = fireTier(days);
+  const milestone = milestoneFor(days);
+  /** On a new-fire day the flame starts in the old colour and changes on landing. */
+  const before = milestone?.kind === 'new-fire' ? fireTier(days! - 1) : tier;
 
   /**
    * waiting → counting → landed, or waiting → fallback when the streak never
@@ -412,6 +544,11 @@ function Moment({
   const after = useSharedValue(0);
   const numberIn = useSharedValue(0);
   const leave = useSharedValue(1);
+  /** 0 = the old fire, 1 = the new one (only moves on a new-fire day). */
+  const change = useSharedValue(milestone?.kind === 'new-fire' ? 0 : 1);
+  const wings = useSharedValue(0);
+  const trophy = useSharedValue(0);
+  const badge = useSharedValue(0);
 
   // 1. The flame drops in.
   useEffect(() => {
@@ -510,7 +647,10 @@ function Moment({
     if (phase === 'landed') {
       buzz('land');
       sounds.land();
-      AccessibilityInfo.announceForAccessibility(`Done for today. ${days}-day streak.`);
+      AccessibilityInfo.announceForAccessibility(
+        `Done for today. ${days}-day streak.` +
+          (milestone?.kind === 'new-fire' ? ` New fire: ${milestone.tier.name}.` : milestone ? ` ${days}-day milestone.` : ''),
+      );
       if (!still) {
         slam.value = withSequence(
           withTiming(1, { duration: 90, ...TIMING }),
@@ -529,8 +669,19 @@ function Moment({
         wave1.value = withTiming(1, { duration: 700, ...TIMING });
         wave2.value = withDelay(140, withTiming(1, { duration: 800, ...TIMING }), NEVER);
         ignite.value = withDelay(220, withSpring(1, POP_SPRING), NEVER);
+        change.value = withTiming(1, { duration: 260, ...TIMING });
+        if (milestone?.kind === 'new-fire') {
+          wings.value = withDelay(120, withSpring(1, { damping: 11, stiffness: 120, reduceMotion: NEVER }), NEVER);
+        } else if (milestone) {
+          trophy.value = withDelay(180, withSpring(1, POP_SPRING), NEVER);
+        }
+        badge.value = withDelay(420, withSpring(1, POP_SPRING), NEVER);
       } else {
         ignite.value = withTiming(1, { duration: 240, ...TIMING });
+        change.value = 1;
+        wings.value = withTiming(1, { duration: 240, ...TIMING });
+        trophy.value = withTiming(1, { duration: 240, ...TIMING });
+        badge.value = withTiming(1, { duration: 240, ...TIMING });
       }
     } else if (phase === 'fallback') {
       AccessibilityInfo.announceForAccessibility('Done for today.');
@@ -580,6 +731,12 @@ function Moment({
         : [{ translateY: (1 - s) * -60 }, { scale: 0.3 + 0.62 * s + 0.12 * build.value + 0.14 * flare.value }],
     };
   });
+  const oldFireStyle = useAnimatedStyle(() => ({ opacity: 1 - change.value }));
+  const newFireStyle = useAnimatedStyle(() => ({ opacity: change.value }));
+  const badgeStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, badge.value * 1.5),
+    transform: still ? [] : [{ scale: 0.6 + 0.4 * badge.value }],
+  }));
   const numberStyle = useAnimatedStyle(() => ({
     opacity: numberIn.value,
     transform: [{ scale: still ? 1 : 1 + 0.1 * tick.value + 0.45 * slam.value }],
@@ -615,9 +772,9 @@ function Moment({
             <Svg width={GLOW} height={GLOW}>
               <Defs>
                 <RadialGradient id="streak-glow" cx="50%" cy="50%" r="50%">
-                  <Stop offset="0" stopColor="#FFB347" stopOpacity={0.62} />
-                  <Stop offset="0.4" stopColor="#FF8A1F" stopOpacity={0.26} />
-                  <Stop offset="1" stopColor="#FF6A00" stopOpacity={0} />
+                  <Stop offset="0" stopColor={tier.glow[0]} stopOpacity={0.62} />
+                  <Stop offset="0.4" stopColor={tier.glow[1]} stopOpacity={0.26} />
+                  <Stop offset="1" stopColor={tier.glow[2]} stopOpacity={0} />
                 </RadialGradient>
               </Defs>
               <Circle cx={GLOW / 2} cy={GLOW / 2} r={GLOW / 2} fill="url(#streak-glow)" />
@@ -627,38 +784,62 @@ function Moment({
             <Svg width={200} height={40}>
               <Defs>
                 <RadialGradient id="streak-bed" cx="50%" cy="50%" r="50%">
-                  <Stop offset="0" stopColor="#FF7A1A" stopOpacity={0.75} />
-                  <Stop offset="0.55" stopColor="#E0480F" stopOpacity={0.25} />
-                  <Stop offset="1" stopColor="#E0480F" stopOpacity={0} />
+                  <Stop offset="0" stopColor={tier.glow[1]} stopOpacity={0.75} />
+                  <Stop offset="0.55" stopColor={tier.glow[2]} stopOpacity={0.25} />
+                  <Stop offset="1" stopColor={tier.glow[2]} stopOpacity={0} />
                 </RadialGradient>
               </Defs>
               <Ellipse cx={100} cy={20} rx={100} ry={20} fill="url(#streak-bed)" />
             </Svg>
           </Animated.View>
 
-          {!still && <Shockwave t={wave1} size={170} />}
-          {!still && <Shockwave t={wave2} size={170} />}
+          {!still && <Shockwave t={wave1} size={170} color={tier.accent} />}
+          {!still && <Shockwave t={wave2} size={170} color={tier.accent} />}
+
+          {milestone?.kind === 'new-fire' && <Wings open={wings} still={still} tier={tier} />}
+          {milestone?.kind === 'ten' && <Trophy t={trophy} still={still} />}
 
           <Animated.View style={[styles.flame, flameStyle]}>
-            <Image
-              source={FIRE}
-              autoplay={!still}
-              cachePolicy="memory"
-              contentFit="contain"
-              transition={0}
-              accessible={false}
-              style={{ width: FLAME, height: FLAME }}
-            />
+            {/* Both fires are loaded from the start, so the change on landing
+                is a crossfade and never a blank frame while one decodes. */}
+            {before !== tier && (
+              <Animated.View style={[StyleSheet.absoluteFill, oldFireStyle]}>
+                <Image
+                  source={before.celebrate}
+                  autoplay={!still}
+                  cachePolicy="memory"
+                  contentFit="contain"
+                  transition={0}
+                  accessible={false}
+                  style={{ width: FLAME, height: FLAME }}
+                />
+              </Animated.View>
+            )}
+            <Animated.View style={[StyleSheet.absoluteFill, newFireStyle]}>
+              <Image
+                source={tier.celebrate}
+                autoplay={!still}
+                cachePolicy="memory"
+                contentFit="contain"
+                transition={0}
+                accessible={false}
+                style={{ width: FLAME, height: FLAME }}
+              />
+            </Animated.View>
           </Animated.View>
 
-          {!still && EMBERS.map((e, i) => <Ember key={i} {...e} />)}
-          {!still && BURST.map((b, i) => <Spark key={i} {...b} burst={burst} />)}
+          {!still && EMBERS.map((e, i) => <Ember key={i} {...e} color={before.sparks[i % before.sparks.length]} />)}
+          {!still &&
+            BURST.map((b, i) => <Spark key={i} {...b} color={tier.sparks[i % tier.sparks.length]} burst={burst} />)}
         </Animated.View>
 
         {/* The count. Its space is kept from the start so nothing jumps. */}
         <View style={styles.numberSlot}>
           {days != null ? (
-            <Animated.Text style={[styles.number, numberStyle]} accessibilityLabel={`${days}-day streak`}>
+            <Animated.Text
+              style={[styles.number, { color: phase === 'landed' ? tier.accent : before.accent }, numberStyle]}
+              accessibilityLabel={`${days}-day streak`}
+            >
               {shown}
             </Animated.Text>
           ) : null}
@@ -668,8 +849,20 @@ function Moment({
           {days != null ? (
             <>
               <Text style={styles.label}>day streak</Text>
-              <Week days={days} ignite={ignite} still={still} />
-              <Text style={styles.message}>{message(days)}</Text>
+              {milestone ? (
+                <Animated.View
+                  style={[styles.badge, { borderColor: tier.accent, backgroundColor: `${tier.accent}22` }, badgeStyle]}
+                >
+                  <Text style={[styles.badgeKicker, { color: tier.accent }]}>
+                    {milestone.kind === 'new-fire' ? 'NEW FIRE UNLOCKED' : `${days}-DAY MILESTONE`}
+                  </Text>
+                  <Text style={styles.badgeName}>
+                    {tier.emoji} {tier.name}
+                  </Text>
+                </Animated.View>
+              ) : null}
+              <Week days={days} ignite={ignite} still={still} tier={tier} />
+              <Text style={styles.message}>{message(days, milestone)}</Text>
             </>
           ) : (
             <Text style={styles.message}>Your reading is marked. See you tomorrow.</Text>
@@ -750,7 +943,6 @@ const styles = StyleSheet.create({
   },
   weekDay: { alignItems: 'center', gap: 6 },
   weekLetter: { fontFamily: 'Inter_700Bold', fontSize: 12, color: 'rgba(255,255,255,0.55)' },
-  weekLetterToday: { color: '#FFC857' },
   dayCircle: {
     width: DAY,
     height: DAY,
@@ -760,7 +952,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dayDone: { backgroundColor: '#FFC857', borderColor: '#FFC857' },
   dayToday: {
     position: 'absolute',
     left: -2,
@@ -768,12 +959,22 @@ const styles = StyleSheet.create({
     width: DAY,
     height: DAY,
     borderRadius: DAY / 2,
-    backgroundColor: 'rgba(255,138,31,0.28)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
     borderWidth: 2,
-    borderColor: '#FF8C42',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  trophy: { position: 'absolute', left: STAGE_W / 2 + 46, top: 6 },
+  badge: {
+    marginTop: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    alignItems: 'center',
+  },
+  badgeKicker: { fontFamily: 'Inter_800ExtraBold', fontSize: 11, letterSpacing: 1.8 },
+  badgeName: { fontFamily: 'Inter_800ExtraBold', fontSize: 18, lineHeight: 24, color: '#FFFFFF', marginTop: 2 },
   message: {
     fontFamily: 'Inter_600SemiBold',
     fontSize: 16,

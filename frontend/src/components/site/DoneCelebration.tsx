@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, m, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
+import trophyImg from '../../assets/site/objects/trophy.webp';
+import { fireStyle, fireTier, milestoneFor, type FireTier, type Milestone } from './fireTiers';
 import { EASE_OUT } from './motion';
 import { playLand, playTick, warmStreakSounds } from './streakSounds';
 
@@ -19,6 +21,11 @@ import { playLand, playTick, warmStreakSounds } from './streakSounds';
        sparks burst, two shockwaves roll away, a whoosh-and-chime plays.
     4. "day streak", this week's days (today's catches fire), a line for the
        milestone, and Continue rise into place.
+
+  The fire's colour follows the streak (fireTiers.ts). Every 10th day is a
+  milestone: on a day that reaches a new colour the flame lands in its old
+  colour and bursts into the new one, wings unfurl round it and the new fire
+  is named; on the other tens a trophy rises beside it.
 
   It stays until Continue or Escape. A click during the count skips to the
   landing. With "reduce motion" on there is no count, shake, burst or spring;
@@ -45,13 +52,13 @@ const GLOW = 340;
 const GLOW_CY = STAGE_H - FLAME * 0.42;
 const FLAME_CY = STAGE_H - FLAME * 0.45;
 
-const FIRE_COLOURS = ['#FFD166', '#FFB347', '#FF8C42', '#FFE8A3', '#FF6B35'];
 const MILESTONES = new Set([7, 14, 30, 60, 100, 365]);
 
-const message = (days: number) => {
+const message = (days: number, milestone: Milestone) => {
     if (days === 1) return 'Day one. Every fire starts with a spark.';
     if (days === 7) return 'A whole week! God sees it. 🌱';
-    if (MILESTONES.has(days)) return `${days} days of showing up. God sees it. 🌱`;
+    if (milestone?.kind === 'new-fire') return `${days} days in a row. Your fire burns a new colour. God sees it. 🌱`;
+    if (milestone || MILESTONES.has(days)) return `${days} days of showing up. God sees it. 🌱`;
     return 'Come back tomorrow to keep it burning.';
 };
 
@@ -65,7 +72,6 @@ const EMBERS = Array.from({ length: 10 }, (_, i) => ({
     sway: 7 + ((i * 5) % 9),
     phase: i * 1.3,
     size: 3 + (i % 3),
-    color: FIRE_COLOURS[i % FIRE_COLOURS.length],
     delay: 0.3 + i * 0.17,
     duration: 1.3 + ((i * 211) % 700) / 1000,
 }));
@@ -74,7 +80,6 @@ const BURST = Array.from({ length: 22 }, (_, i) => ({
     angle: (i / 22) * Math.PI * 2 + (i % 2 ? 0.12 : -0.1),
     distance: 110 + ((i * 47) % 70),
     size: 4 + (i % 4),
-    color: FIRE_COLOURS[i % FIRE_COLOURS.length],
 }));
 
 const STEPS = [0, 0.25, 0.5, 0.75, 1];
@@ -88,10 +93,84 @@ const dotStyle = (size: number, color: string) => ({
     boxShadow: `0 0 6px 1px ${color}`,
 });
 
+/** One wing, drawn reaching right from its root at (0, 70). */
+const WING =
+    'M0 70 C14 34 54 6 112 4 C100 14 94 19 88 25 C104 24 114 27 120 32 C104 38 94 42 86 46 C100 48 108 53 112 60 C96 62 84 63 74 66 C84 72 88 79 88 88 C72 85 58 82 48 82 C52 90 52 98 48 106 C30 96 14 86 0 70 Z';
+const WING_W = 124;
+const WING_H = 110;
+/** The wings' roots sit either side of the flame, a little above its middle. */
+const WING_GAP = 34;
+const WING_TOP = STAGE_H - FLAME * 0.62 - 70;
+
+const WING_SPRING = { type: 'spring', damping: 11, stiffness: 120, delay: 0.12 } as const;
+
+/** Wings for a new colour of fire: they unfurl out of the flame, then beat slowly. */
+const Wings = ({ tier, still }: { tier: FireTier; still: boolean }) => (
+    <>
+        {([1, -1] as const).map((dir) => (
+            // Both are the same wing reaching right; the left one is mirrored
+            // by its negative scaleX about the same root.
+            <m.div
+                key={dir}
+                className="absolute"
+                style={{
+                    left: STAGE_W / 2 + dir * WING_GAP,
+                    top: WING_TOP,
+                    width: WING_W,
+                    height: WING_H,
+                    // Hinge at the root, where the wing meets the flame.
+                    transformOrigin: '0px 70px',
+                }}
+                initial={
+                    still
+                        ? { opacity: 0, scaleX: dir }
+                        : { opacity: 0, scaleX: dir * 0.2, scaleY: 0.4, rotate: dir * -40 }
+                }
+                animate={{ opacity: 1, scaleX: dir, scaleY: 1, rotate: 0 }}
+                transition={still ? { duration: 0.24 } : { ...WING_SPRING, opacity: { duration: 0.2, delay: 0.12 } }}
+            >
+                <m.div
+                    className="h-full w-full"
+                    style={{ transformOrigin: '0px 70px' }}
+                    animate={still ? undefined : { rotate: [0, -10, 0] }}
+                    transition={{ duration: 2.2, ease: 'easeInOut', repeat: Infinity, delay: 0.9 }}
+                >
+                    <svg width={WING_W} height={WING_H} aria-hidden>
+                        <defs>
+                            <linearGradient id={`wing-${dir}`} x1="0" y1="1" x2="1" y2="0">
+                                <stop offset="0" stopColor={tier.accent} />
+                                <stop offset="1" stopColor="#FFFFFF" />
+                            </linearGradient>
+                        </defs>
+                        <path d={WING} fill={`url(#wing-${dir})`} />
+                    </svg>
+                </m.div>
+            </m.div>
+        ))}
+    </>
+);
+
+/** A trophy that rises beside the flame on the other tens. */
+const Trophy = ({ still }: { still: boolean }) => (
+    <m.img
+        src={trophyImg}
+        alt=""
+        width={84}
+        height={84}
+        className="absolute select-none"
+        style={{ left: STAGE_W / 2 + 46, top: 6 }}
+        draggable={false}
+        initial={still ? { opacity: 0 } : { opacity: 0, y: 40, scale: 0.4, rotate: -20 }}
+        animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
+        transition={still ? { duration: 0.24 } : { ...POP, delay: 0.18 }}
+    />
+);
+
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /** This week, Sunday first: a streak of N ending today covers today and the N − 1 days before. */
-const Week = ({ days, lit }: { days: number; lit: boolean }) => {
+const Week = ({ days, lit, tier }: { days: number; lit: boolean; tier: FireTier }) => {
+    const fire = fireStyle(tier);
     const today = new Date().getDay();
     return (
         <div className="mt-[22px] flex w-full justify-between rounded-[20px] border border-[rgba(255,200,87,0.18)] bg-white/[0.06] px-3.5 py-3">
@@ -100,13 +179,17 @@ const Week = ({ days, lit }: { days: number; lit: boolean }) => {
                 const done = i < today && today - i < days;
                 return (
                     <div key={i} className="flex flex-col items-center gap-1.5">
-                        <span className={`text-xs font-bold ${isToday ? 'text-[#FFC857]' : 'text-white/55'}`}>
+                        <span
+                            className={`text-xs font-bold ${isToday ? '' : 'text-white/55'}`}
+                            style={isToday ? { color: tier.accent } : undefined}
+                        >
                             {letter}
                         </span>
                         <span
                             className={`relative flex h-9 w-9 items-center justify-center rounded-full border-2 ${
-                                done ? 'border-[#FFC857] bg-[#FFC857]' : 'border-white/15'
+                                done ? '' : 'border-white/15'
                             }`}
+                            style={done ? { borderColor: tier.accent, backgroundColor: tier.accent } : undefined}
                         >
                             {done && (
                                 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
@@ -122,12 +205,20 @@ const Week = ({ days, lit }: { days: number; lit: boolean }) => {
                             )}
                             {isToday && (
                                 <m.span
-                                    className="absolute -inset-0.5 flex items-center justify-center rounded-full border-2 border-[#FF8C42] bg-[rgba(255,138,31,0.28)]"
+                                    className="absolute -inset-0.5 flex items-center justify-center rounded-full border-2 bg-white/[0.12]"
+                                    style={{ borderColor: tier.accent }}
                                     initial={{ opacity: 0, scale: 0 }}
                                     animate={lit ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0 }}
                                     transition={{ ...POP, delay: 0.22 }}
                                 >
-                                    <img src={FIRE} alt="" width={24} height={24} />
+                                    <img
+                                        src={FIRE}
+                                        alt=""
+                                        width={24}
+                                        height={24}
+                                        className={fire.className}
+                                        style={fire.filter ? { filter: fire.filter } : undefined}
+                                    />
                                 </m.span>
                             )}
                         </span>
@@ -158,6 +249,10 @@ const warmFire = () => {
 
 const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: () => void; still: boolean }) => {
     const days = streak && streak > 0 ? streak : null;
+    const tier = fireTier(days);
+    const milestone = milestoneFor(days);
+    /** On a new-fire day the flame starts in the old colour and changes on landing. */
+    const before = milestone?.kind === 'new-fire' && days ? fireTier(days - 1) : tier;
     const [shown, setShown] = useState(still && days ? days : 0);
     const [landed, setLanded] = useState(still || !days);
     const skip = useRef<(() => void) | null>(null);
@@ -267,6 +362,9 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
     }, [onClose]);
 
     const blast = landed && !!days && !still;
+    /** The fire on screen: the old one until the landing on a new-fire day. */
+    const lit = landed ? tier : before;
+    const litFire = fireStyle(lit);
 
     return (
         <m.div
@@ -310,8 +408,8 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                         <m.div
                             className="h-full w-full rounded-full"
                             style={{
-                                background:
-                                    'radial-gradient(closest-side, rgba(255,179,71,0.62) 0%, rgba(255,138,31,0.26) 40%, rgba(255,106,0,0) 100%)',
+                                background: `radial-gradient(closest-side, ${lit.glow[0]}9E 0%, ${lit.glow[1]}42 40%, ${lit.glow[2]}00 100%)`,
+                                transition: 'background 0.3s',
                             }}
                             initial={{ opacity: 0, scale: 0.7 }}
                             animate={blast ? { opacity: 1, scale: [1, 1.18, 1] } : { opacity: 1, scale: 1 }}
@@ -329,8 +427,8 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                             top: STAGE_H - 28,
                             width: 200,
                             height: 40,
-                            background:
-                                'radial-gradient(closest-side, rgba(255,122,26,0.75) 0%, rgba(224,72,15,0.25) 55%, rgba(224,72,15,0) 100%)',
+                            background: `radial-gradient(closest-side, ${lit.glow[1]}BF 0%, ${lit.glow[2]}40 55%, ${lit.glow[2]}00 100%)`,
+                            transition: 'background 0.3s',
                         }}
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
@@ -341,8 +439,9 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                         [0, 0.14].map((delay) => (
                             <m.div
                                 key={delay}
-                                className="absolute rounded-full border-[3px] border-[#FFC857]"
+                                className="absolute rounded-full border-[3px]"
                                 style={{
+                                    borderColor: tier.accent,
                                     left: STAGE_W / 2 - 85,
                                     top: GLOW_CY - 85,
                                     width: 170,
@@ -353,6 +452,9 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                                 transition={{ duration: 0.75, delay, ease: EASE_OUT }}
                             />
                         ))}
+
+                    {landed && days && milestone?.kind === 'new-fire' && <Wings tier={tier} still={still} />}
+                    {landed && days && milestone?.kind === 'ten' && <Trophy still={still} />}
 
                     {/* The flame: drops in on a spring, grows with the count, flares on landing. */}
                     <m.div
@@ -382,7 +484,8 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                                 width={FLAME}
                                 height={FLAME}
                                 draggable={false}
-                                className="h-full w-full origin-bottom select-none"
+                                className={`h-full w-full origin-bottom select-none ${litFire.className ?? ''}`}
+                                style={{ filter: litFire.filter, transition: 'filter 0.3s' }}
                                 animate={blast ? { scale: [1, 1.16, 1] } : { scale: 1 }}
                                 transition={{
                                     duration: 0.8,
@@ -398,7 +501,7 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                             <m.span
                                 key={i}
                                 className="absolute rounded-full"
-                                style={dotStyle(e.size, e.color)}
+                                style={dotStyle(e.size, before.sparks[i % before.sparks.length])}
                                 initial={{ opacity: 0 }}
                                 animate={{
                                     opacity: [0, 1, 1, 0],
@@ -426,7 +529,7 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                             <m.span
                                 key={i}
                                 className="absolute rounded-full"
-                                style={dotStyle(b.size, b.color)}
+                                style={dotStyle(b.size, tier.sparks[i % tier.sparks.length])}
                                 initial={{ opacity: 1, x: 0, y: 0, scale: 1.2 }}
                                 animate={{
                                     opacity: [1, 1, 0],
@@ -452,7 +555,8 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                     {days ? (
                         <m.p
                             key={blast ? 'landed' : shown}
-                            className="text-[96px] font-extrabold leading-[104px] tracking-[-2px] text-[#FFC857] tabular-nums [text-shadow:0_0_24px_rgba(255,138,31,0.65)]"
+                            className="text-[96px] font-extrabold leading-[104px] tracking-[-2px] tabular-nums"
+                            style={{ color: lit.accent, textShadow: `0 0 24px ${lit.glow[1]}A6` }}
                             initial={
                                 still ? false : blast ? { scale: 1.6 } : { scale: 1.1, opacity: shown === 0 ? 0 : 1 }
                             }
@@ -487,9 +591,28 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                     {days ? (
                         <>
                             <p className="-mt-1 text-[22px] font-extrabold leading-7 text-white">day streak</p>
-                            <Week days={days} lit={landed} />
+                            {milestone && (
+                                <m.div
+                                    className="mt-3.5 flex flex-col items-center rounded-[18px] border-[1.5px] px-[18px] py-2"
+                                    style={{ borderColor: tier.accent, backgroundColor: `${tier.accent}22` }}
+                                    initial={{ opacity: 0, scale: still ? 1 : 0.6 }}
+                                    animate={landed ? { opacity: 1, scale: 1 } : { opacity: 0, scale: still ? 1 : 0.6 }}
+                                    transition={still ? { duration: 0.24 } : { ...POP, delay: 0.42 }}
+                                >
+                                    <span
+                                        className="text-[11px] font-extrabold tracking-[1.8px]"
+                                        style={{ color: tier.accent }}
+                                    >
+                                        {milestone.kind === 'new-fire' ? 'NEW FIRE UNLOCKED' : `${days}-DAY MILESTONE`}
+                                    </span>
+                                    <span className="mt-0.5 text-lg font-extrabold leading-6 text-white">
+                                        {tier.emoji} {tier.name}
+                                    </span>
+                                </m.div>
+                            )}
+                            <Week days={days} lit={landed} tier={tier} />
                             <p className="mt-[18px] text-center text-base font-semibold leading-[23px] text-white/80">
-                                {message(days)}
+                                {message(days, milestone)}
                             </p>
                         </>
                     ) : (

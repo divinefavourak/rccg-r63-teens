@@ -7,6 +7,7 @@ import type { Devotional } from '../../services/contentService';
 import { contentService } from '../../services/contentService';
 import api from '../../api/axios';
 import { useAuthContext } from '../../context/AuthContext';
+import { fireLine, fireTier } from '../../components/site/fireTiers';
 
 // Returns "Today", "Yesterday", or locale date string
 const formatDate = (dateStr: string): string => {
@@ -98,7 +99,7 @@ const Devotionals = () => {
                     className="flex items-center gap-6 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 border border-amber-200 dark:border-amber-700/40 rounded-2xl px-6 py-4"
                 >
                     <div className="text-center">
-                        <div className="text-3xl font-black text-amber-500">🔥 {streak.streak_days}</div>
+                        <div className="text-3xl font-black text-amber-500">{fireTier(streak.streak_days).emoji} {streak.streak_days}</div>
                         <div className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider mt-0.5">Day Streak</div>
                     </div>
                     <div className="w-px h-10 bg-amber-200 dark:bg-amber-700/40" />
@@ -121,7 +122,7 @@ const Devotionals = () => {
                                 ? 'Start your streak today!'
                                 : `${streak.streak_days} day${streak.streak_days !== 1 ? 's' : ''} and counting — don't break the chain!`}
                         </p>
-                        <p className="text-xs text-gray-500 mt-0.5">Read a devotional every day to grow your streak</p>
+                        <p className="text-xs text-gray-500 mt-0.5">{fireLine(streak.streak_days)}</p>
                     </div>
                 </motion.div>
             )}
