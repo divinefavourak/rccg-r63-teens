@@ -5,6 +5,7 @@ consistent with the stream that produced it.
 
 This module is the *only* writer of `StreakState` and the Grace-Day ledger.
 """
+from copy import copy
 from datetime import date, timedelta
 
 from django.db import transaction
@@ -251,6 +252,44 @@ def grant_monthly_allocation(user, month=None):
 def streak_for(user):
     """The user's streak state, created lazily so a first read never 404s."""
     state, _ = StreakState.objects.get_or_create(user=user)
+    return state
+
+
+def live_length(user, state, today=None):
+    """
+    The streak as it stands today, for display.
+
+    `StreakState` only moves when an action arrives, so a run that ended keeps
+    its old length until the teen acts again. This says what that next action
+    would find: the stored length while the run can still continue (active
+    today or yesterday, or the days missed so far are covered by a pause or
+    could be bridged by Grace Days), and 0 once it cannot. Nothing is written:
+    Grace is only spent when the teen actually comes back.
+    """
+    last = state.last_active_on
+    if last is None or not state.current_length:
+        return 0
+    today = today or user_today(user)
+    if today <= last + timedelta(days=1):
+        return state.current_length
+    # Today is not a missed day yet: there is still time to act.
+    missed = (today - last).days - 1
+    if _gap_covered_by_pause(user, last, today):
+        return state.current_length
+    if missed <= MAX_CONSECUTIVE_GRACE_COVER and grace_balance(user) >= missed:
+        return state.current_length
+    return 0
+
+
+def live_streak_for(user):
+    """
+    `streak_for` with `current_length` as it stands today (`live_length`).
+
+    A copy, never saved: the stored state is the engine's, and only
+    `_advance_streak` writes it.
+    """
+    state = copy(streak_for(user))
+    state.current_length = live_length(user, state)
     return state
 
 

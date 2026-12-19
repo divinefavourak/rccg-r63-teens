@@ -1,8 +1,8 @@
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import {
-    BookOpen, Headphones, Calendar, Flame, Trophy, CheckCircle,
+    BookOpen, Calendar, Trophy, CheckCircle,
     FileText, Play, Search
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
@@ -11,6 +11,12 @@ import ConfettiExplosion from 'react-confetti-explosion';
 import api from '../../api/axios';
 import { useAuthContext } from '../../context/AuthContext';
 import { todayISO } from '../../utils/dates';
+import StreakFire from '../../components/site/StreakFire';
+import { fireTier } from '../../components/site/fireTiers';
+
+/** From 10 days the streak card names its fire (Golden Fire, Ruby Fire…). */
+const streakLabel = (label: string, days: number | null | undefined) =>
+    (days ?? 0) >= 10 ? fireTier(days).name : label;
 
 interface StreakData {
     streak_days: number;
@@ -412,13 +418,13 @@ const PreteenOverview = () => {
             {/* Stats row — ui_1 style */}
             <div className="grid grid-cols-3 gap-3">
                 {[
-                    { value: streak?.streak_days ?? 0,    label: 'Day Streak',  icon: '🔥', bg: 'bg-orange-50 border-orange-100' },
+                    { value: streak?.streak_days ?? 0,    label: streakLabel('Day Streak', streak?.streak_days), icon: <StreakFire days={streak?.streak_days ?? 0} size={28} />, bg: 'bg-orange-50 border-orange-100' },
                     { value: streak?.total_read ?? 0,     label: 'Total Read',  icon: '📖', bg: 'bg-purple-50 border-purple-100' },
                     { value: streak?.longest_streak ?? 0, label: 'Best Streak', icon: '🏆', bg: 'bg-amber-50 border-amber-100' },
                 ].map(({ value, label, icon, bg }) => (
                     <motion.div key={label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}
                         className={`${bg} border rounded-2xl p-3 text-center`}>
-                        <p className="text-xl mb-0.5">{icon}</p>
+                        <div className="text-xl mb-0.5 flex h-7 items-center justify-center">{icon}</div>
                         <p className="text-2xl font-black text-gray-800 dark:text-white leading-none">{value}</p>
                         <p className="text-[10px] text-gray-400 font-semibold mt-0.5">{label}</p>
                     </motion.div>
@@ -552,13 +558,13 @@ const TeenOverview = () => {
             {/* Stats row — ui_1 style */}
             <div className="grid grid-cols-3 gap-3">
                 {[
-                    { icon: '🔥', value: streak?.streak_days ?? 0,    label: 'Current Streak', bg: 'bg-orange-50 border-orange-100',  color: 'text-orange-500' },
+                    { icon: <StreakFire days={streak?.streak_days ?? 0} size={34} />, value: streak?.streak_days ?? 0, label: streakLabel('Current Streak', streak?.streak_days), bg: 'bg-orange-50 border-orange-100', color: 'text-orange-500' },
                     { icon: '✅', value: streak?.total_read ?? 0,     label: 'Goals Achieved', bg: 'bg-indigo-50 border-indigo-100',  color: 'text-indigo-600' },
                     { icon: '📈', value: `${Math.min(Math.round(((streak?.total_read ?? 0) / 50) * 100), 100)}%`, label: 'Total Progress', bg: 'bg-amber-50 border-amber-100', color: 'text-amber-600' },
-                ].map(({ icon, value, label, bg, color }) => (
+                ].map(({ icon, value, label, bg, color }: { icon: ReactNode; value: number | string; label: string; bg: string; color: string }) => (
                     <motion.div key={label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}
                         className={`${bg} border rounded-2xl p-3 text-center`}>
-                        <p className="text-2xl mb-0.5">{icon}</p>
+                        <div className="text-2xl mb-0.5 flex h-9 items-center justify-center">{icon}</div>
                         <p className={`text-xl font-black leading-none ${color}`}>{value}</p>
                         <p className="text-[10px] text-gray-400 font-semibold mt-0.5 leading-tight">{label}</p>
                     </motion.div>
@@ -607,14 +613,14 @@ const TeenOverview = () => {
                 className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-900/20 dark:to-orange-900/20 border border-amber-200 dark:border-amber-700/40 rounded-2xl p-5">
                 <div className="flex items-center justify-around">
                     {[
-                        { icon: Flame,    value: streak?.streak_days    ?? 0, label: 'Day Streak',  color: 'text-amber-500' },
-                        { icon: BookOpen, value: streak?.total_read      ?? 0, label: 'Total Read',  color: 'text-indigo-600 dark:text-indigo-400' },
-                        { icon: Trophy,   value: streak?.longest_streak  ?? 0, label: 'Best Streak', color: 'text-emerald-600 dark:text-emerald-400' },
+                        { icon: (() => <StreakFire days={streak?.streak_days ?? 0} size={24} />), value: streak?.streak_days ?? 0, label: streakLabel('Day Streak', streak?.streak_days), color: 'text-amber-500' },
+                        { icon: (() => <BookOpen size={18} />), value: streak?.total_read      ?? 0, label: 'Total Read',  color: 'text-indigo-600 dark:text-indigo-400' },
+                        { icon: (() => <Trophy size={18} />),   value: streak?.longest_streak  ?? 0, label: 'Best Streak', color: 'text-emerald-600 dark:text-emerald-400' },
                     ].map(({ icon: Icon, value, label, color }, i, arr) => (
                         <div key={label} className="flex items-center gap-5">
                             <div className="text-center">
                                 <div className={`flex items-center justify-center gap-1 ${color}`}>
-                                    <Icon size={18} />
+                                    <Icon />
                                     <NumberFlow value={value} className="text-3xl font-black" />
                                 </div>
                                 <p className={`text-[11px] font-bold uppercase tracking-wider mt-1 ${color}`}>{label}</p>

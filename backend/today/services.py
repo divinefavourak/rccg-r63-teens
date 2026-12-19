@@ -219,7 +219,7 @@ def personal_payload(user, challenge_id=None, devotional_id=None, on=None):
             source_reference=f'{CHALLENGE_SOURCE_PREFIX}:{challenge_id}',
             occurred_on=on,
         ).exists(),
-        'streak': progress_services.streak_for(user),
+        'streak': progress_services.live_streak_for(user),
         'grace_balance': progress_services.grace_balance(user),
         'continue_reading': bible_services.get_continue_reading(user),
     }
