@@ -282,6 +282,9 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
 
         streak_days = 0
         total_read = 0
+        # The streak before this read, so a client can tell what the read
+        # achieved (a new fire, a milestone) rather than guess it from the count.
+        streak_before = None
 
         # The dedup log, the read counter and the Progress action must commit
         # together: UserReadLog is what makes this idempotent, so if record_action
@@ -309,6 +312,7 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
                 # reads from /api/progress/ (expand-contract).
                 try:
                     profile = request.user.teen_profile
+                    streak_before = profile.streak_days
                     profile.update_streak(app_today())
                     streak_days = profile.streak_days
                     total_read = profile.devotionals_read_count
@@ -322,6 +326,7 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
                 profile = request.user.teen_profile
                 streak_days = profile.streak_days
                 total_read = profile.devotionals_read_count
+                streak_before = streak_days
             except Exception:
                 pass
 
@@ -330,6 +335,7 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
             'streak_days': streak_days,
             'total_read': total_read,
             'already_read': not created,
+            'streak_before': streak_before,
         })
         
     @action(detail=False, methods=['get'], permission_classes=[permissions.IsAuthenticated])

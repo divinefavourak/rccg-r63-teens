@@ -96,7 +96,11 @@ const DevotionalDetail = () => {
             const { data } = await api.post(`/content/devotionals/${id}/mark_read/`);
             justRead.current = id ?? null;
             setIsRead(true);
-            setCelebrationBefore(streak?.streak_days ?? null);
+            // What the read achieved comes from the server's own before and
+            // after; the page's copy is only a fallback for an older server.
+            setCelebrationBefore(
+                typeof data.streak_before === 'number' ? data.streak_before : (streak?.streak_days ?? null),
+            );
             setStreak({ streak_days: data.streak_days, total_read: data.total_read });
             // The celebration says it now; a toast on top would say it twice.
             // Its day comes from this answer, not from whatever state says later.
