@@ -211,18 +211,46 @@ export const fireTier = (days: number | null | undefined): FireTier => {
     return tier;
 };
 
+/** Does a new colour of fire start on day `days`? (The flame lands in the old one and changes.) */
+export const startsFire = (days: number | null | undefined): boolean =>
+    !!days && days > 0 && fireTier(days).from === days;
+
+/** The badge's first line for a stretch of time. */
+export const SPAN_WORDS = { month: 'ONE WHOLE MONTH', quarter: 'THREE MONTHS', half: 'SIX MONTHS' } as const;
+
+/** "ONE WHOLE YEAR", "TWO YEARS" … */
+export const yearsWords = (years: number): string =>
+    ['', 'ONE WHOLE YEAR', 'TWO YEARS', 'THREE YEARS', 'FOUR YEARS', 'FIVE YEARS'][years] ?? `${years} YEARS`;
+
 /** The next fire up, and how many days until it, or null at the top. */
 export const nextFireTier = (days: number): { tier: FireTier; in: number } | null => {
     const next = FIRE_TIERS.find((t) => t.from > days);
     return next ? { tier: next, in: next.from - days } : null;
 };
 
-export type Milestone = { kind: 'new-fire' | 'ten'; tier: FireTier } | null;
+export type Milestone =
+    /** A whole year, or two, or more (365, 730 …): its own animation. */
+    | { kind: 'year'; tier: FireTier; years: number }
+    /** One month (30), three months (90) and six months (180): each its own animation. */
+    | { kind: 'month' | 'quarter' | 'half'; tier: FireTier }
+    /** Today reached a new colour of fire. */
+    | { kind: 'new-fire'; tier: FireTier }
+    /** Another ten days on the same fire. */
+    | { kind: 'ten'; tier: FireTier }
+    | null;
 
-/** What today's number is, as a milestone: every 10th day, and every day a new fire starts (365 is one). */
+/**
+ * What today's number is, as a milestone: every whole year, every day a new
+ * fire starts, and every 10th day. A year wins over the rest (365 is also the
+ * day Midnight Fire starts; the flame still changes colour on it).
+ */
 export const milestoneFor = (days: number | null | undefined): Milestone => {
     if (!days || days <= 0) return null;
     const tier = fireTier(days);
+    if (days % 365 === 0) return { kind: 'year', tier, years: days / 365 };
+    if (days === 30) return { kind: 'month', tier };
+    if (days === 90) return { kind: 'quarter', tier };
+    if (days === 180) return { kind: 'half', tier };
     if (tier.from === days) return { kind: 'new-fire', tier };
     return days % 10 === 0 ? { kind: 'ten', tier } : null;
 };

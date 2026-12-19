@@ -47,7 +47,14 @@ The streak fire changes colour as the current run grows. The colour follows the 
 | 750 | 🦪 Pearl Fire |
 | 1000 | 🌟 Eternal Fire (every colour, brighter and quicker) |
 
-Every 10th day is a milestone in the streak moment, and so is every day a new colour starts (365 included). On a day that reaches a new colour, the flame lands in its old colour and bursts into the new one, wings unfurl round it, and a "New fire unlocked" badge names it. On the other tens (30, 60, 80, 90, 110 …) a trophy rises beside the flame with a "30-day milestone" badge. The fire's colour also shows on the streak card, the Today header and Progress, which also names the next fire and how many days away it is. Sources: `mobile/src/data/fireTiers.ts` and `frontend/src/components/site/fireTiers.ts` (keep them in step).
+Every 10th day is a milestone in the streak moment, and so is every day a new colour starts (365 included). On a day that reaches a new colour, the flame lands in its old colour and bursts into the new one, wings unfurl round it, and a "New fire unlocked" badge names it. On the other tens (60, 80, 110 …) a trophy rises beside the flame with a "60-day milestone" badge.
+
+Stretches of time have their own animations, each with a rising tick (and a light haptic tap in the app) on every beat:
+
+- **30 days, one month:** a moon beside the flame waxes from a thin crescent to full, a week at a time. Badge: "One whole month".
+- **90 days, three months:** a ring is drawn round the flame in three arcs, one a month, then pulses. Badge: "Three months".
+- **180 days, six months:** six rays of a rising sun fan out over the flame, one a month, then shine. Badge: "Six months".
+- **365 days, a year (and 730, 1095 …):** the sky fills with stars, then twelve stars, one a month, light round the flame and turn slowly together. Badge: "One whole year", "Two years" … On 365 the flame also changes to Midnight Fire. The fire's colour also shows on the streak card, the Today header and Progress, which also names the next fire and how many days away it is. Sources: `mobile/src/data/fireTiers.ts` and `frontend/src/components/site/fireTiers.ts` (keep them in step).
 
 ## Streak reminder strategy
 

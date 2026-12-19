@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, m, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import trophyImg from '../../assets/site/objects/trophy.webp';
-import { fireStyle, fireTier, milestoneFor, type FireTier, type Milestone } from './fireTiers';
+import {
+    fireStyle,
+    fireTier,
+    milestoneFor,
+    SPAN_WORDS,
+    startsFire,
+    yearsWords,
+    type FireTier,
+    type Milestone,
+} from './fireTiers';
 import { EASE_OUT } from './motion';
 import { playLand, playTick, warmStreakSounds } from './streakSounds';
 
@@ -25,7 +34,13 @@ import { playLand, playTick, warmStreakSounds } from './streakSounds';
   The fire's colour follows the streak (fireTiers.ts). Every 10th day is a
   milestone: on a day that reaches a new colour the flame lands in its old
   colour and bursts into the new one, wings unfurl round it and the new fire
-  is named; on the other tens a trophy rises beside it.
+  is named; on the other tens a trophy rises beside it. A whole year (365,
+  730 …) has its own: the sky fills with stars, and twelve stars, one for each
+  month, light round the flame one by one, each with a rising tick, then turn
+  slowly together. One month (30) waxes a moon from crescent to full beside
+  the flame, a tick a week; three months (90) draw a ring round the flame in
+  three arcs, a tick a month; six months (180) fan six rays of a rising sun
+  over it, a tick a month.
 
   It stays until Continue or Escape. A click during the count skips to the
   landing. With "reduce motion" on there is no count, shake, burst or spring;
@@ -57,6 +72,13 @@ const MILESTONES = new Set([7, 14, 30, 60, 100, 365]);
 const message = (days: number, milestone: Milestone) => {
     if (days === 1) return 'Day one. Every fire starts with a spark.';
     if (days === 7) return 'A whole week! God sees it. 🌱';
+    if (milestone?.kind === 'year')
+        return milestone.years === 1
+            ? '365 days. A whole year of showing up. God sees it. 🌱'
+            : `${days} days. ${milestone.years} whole years of showing up. God sees it. 🌱`;
+    if (milestone?.kind === 'month') return '30 days. A whole month of showing up. God sees it. 🌱';
+    if (milestone?.kind === 'quarter') return '90 days. Three months, a whole season of showing up. God sees it. 🌱';
+    if (milestone?.kind === 'half') return '180 days. Half a year of showing up. God sees it. 🌱';
     if (milestone?.kind === 'new-fire') return `${days} days in a row. Your fire burns a new colour. God sees it. 🌱`;
     if (milestone || MILESTONES.has(days)) return `${days} days of showing up. God sees it. 🌱`;
     return 'Come back tomorrow to keep it burning.';
@@ -149,6 +171,227 @@ const Wings = ({ tier, still }: { tier: FireTier; still: boolean }) => (
         ))}
     </>
 );
+
+/** A four-pointed star, in a 16 × 16 box. */
+const STAR = 'M8 0 C9 5 11 7 16 8 C11 9 9 11 8 16 C7 11 5 9 0 8 C5 7 7 5 8 0 Z';
+const MONTHS = 12;
+const RING_R = 88;
+const RING_CY = FLAME_CY - 16;
+/** When the first month's star lights, after the landing (s), and the gap between months. */
+const MONTH_START = 0.35;
+const MONTH_GAP = 0.14;
+
+/** The night sky behind a year: small stars that fade in and twinkle. */
+const SKY = Array.from({ length: 26 }, (_, i) => ({
+    // A low-discrepancy (R2) spread: even, but with no rows or diagonals.
+    x: -30 + ((i * 0.7548777) % 1) * 380,
+    y: -50 + ((i * 0.5698403) % 1) * 250,
+    size: 2 + (i % 3),
+    delay: 0.1 + ((i * 7) % 13) * 0.06,
+    period: 1.4 + ((i * 13) % 9) * 0.2,
+}));
+
+/**
+ * A whole year: the sky fills with stars, then twelve stars, one for each
+ * month, light round the flame one by one and turn slowly together.
+ */
+const YearRing = ({ tier, still }: { tier: FireTier; still: boolean }) => (
+    <>
+        {SKY.map((star, i) => (
+            <m.span
+                key={`sky-${i}`}
+                className="absolute rounded-full bg-white"
+                style={{ left: star.x, top: star.y, width: star.size, height: star.size }}
+                initial={{ opacity: 0 }}
+                animate={still ? { opacity: 0.6 } : { opacity: [0, 0.9, 0.25, 0.9] }}
+                transition={
+                    still
+                        ? { duration: 0.24 }
+                        : { duration: star.period, delay: star.delay, repeat: Infinity, repeatType: 'mirror' }
+                }
+            />
+        ))}
+        <m.div
+            className="absolute"
+            style={{ left: STAGE_W / 2 - RING_R - 10, top: RING_CY - RING_R - 10, width: RING_R * 2 + 20, height: RING_R * 2 + 20 }}
+            animate={still ? undefined : { rotate: 360 }}
+            transition={{ duration: 60, ease: 'linear', repeat: Infinity, delay: MONTH_START + MONTHS * MONTH_GAP }}
+        >
+            {Array.from({ length: MONTHS }, (_, i) => {
+                // January at the top, round clockwise.
+                const angle = (i / MONTHS) * Math.PI * 2 - Math.PI / 2;
+                const size = i % 3 === 0 ? 20 : 15;
+                return (
+                    <m.svg
+                        key={i}
+                        width={size}
+                        height={size}
+                        viewBox="0 0 16 16"
+                        aria-hidden
+                        className="absolute"
+                        style={{
+                            left: RING_R + 10 + Math.cos(angle) * RING_R - size / 2,
+                            top: RING_R + 10 + Math.sin(angle) * RING_R - size / 2,
+                            filter: `drop-shadow(0 0 6px ${tier.accent})`,
+                        }}
+                        initial={{ opacity: 0, scale: still ? 1 : 0 }}
+                        animate={{ opacity: 1, scale: 1, rotate: still ? 0 : [0, 90] }}
+                        transition={
+                            still
+                                ? { duration: 0.24 }
+                                : { ...POP, delay: MONTH_START + i * MONTH_GAP, rotate: { duration: 0.5, delay: MONTH_START + i * MONTH_GAP } }
+                        }
+                    >
+                        <path d={STAR} fill={i % 3 === 0 ? '#FFFFFF' : tier.accent} />
+                    </m.svg>
+                );
+            })}
+        </m.div>
+    </>
+);
+
+/** The beats of each stretch of time: how many, when the first falls after the landing (s), and the gap. */
+const BEATS = {
+    month: { n: 4, start: 0.35, gap: 0.32 },
+    quarter: { n: 3, start: 0.3, gap: 0.45 },
+    half: { n: 6, start: 0.3, gap: 0.2 },
+    year: { n: MONTHS, start: MONTH_START, gap: MONTH_GAP },
+} as const;
+type Span = keyof typeof BEATS;
+
+const MOON = 64;
+
+/** One month: a moon beside the flame waxes from a thin crescent to full, a week at a time. */
+const Moon = ({ still }: { still: boolean }) => {
+    const { n, start, gap } = BEATS.month;
+    return (
+        <m.div
+            className="absolute"
+            style={{ left: STAGE_W / 2 - 150, top: 8, width: MOON, height: MOON }}
+            initial={{ opacity: 0, scale: still ? 1 : 0.6, y: still ? 0 : 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={still ? { duration: 0.24 } : { ...POP, delay: 0.1 }}
+        >
+            <m.div
+                className="absolute -inset-6 rounded-full"
+                style={{ background: 'radial-gradient(closest-side, rgba(255,246,214,0.45), rgba(255,246,214,0))' }}
+                initial={{ opacity: 0.2 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: still ? 0.24 : n * gap, delay: still ? 0 : start }}
+            />
+            <div className="absolute inset-0 overflow-hidden rounded-full bg-[#FFF6D6]">
+                <span className="absolute left-[14px] top-[18px] size-3 rounded-full bg-black/[0.07]" />
+                <span className="absolute left-[34px] top-[36px] size-[18px] rounded-full bg-black/[0.06]" />
+                <span className="absolute left-[38px] top-[12px] size-2 rounded-full bg-black/[0.07]" />
+                {/* The night's shadow, slid off a week at a time: crescent, half, gibbous, full. */}
+                <m.span
+                    className="absolute inset-0 rounded-full bg-[#110B07]"
+                    initial={{ x: still ? -MOON - 4 : -12 }}
+                    animate={{ x: -MOON - 4 }}
+                    transition={still ? { duration: 0 } : { duration: n * gap, delay: start, ease: 'easeInOut' }}
+                />
+            </div>
+        </m.div>
+    );
+};
+
+/** An arc of a circle centred on (c, c), from angle a0 to a1 (degrees, 0 = up, clockwise). */
+const arc = (c: number, r: number, a0: number, a1: number) => {
+    const point = (a: number) => {
+        const t = ((a - 90) * Math.PI) / 180;
+        return `${c + r * Math.cos(t)} ${c + r * Math.sin(t)}`;
+    };
+    return `M ${point(a0)} A ${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${point(a1)}`;
+};
+
+/** Three months: a ring drawn round the flame in three arcs, one a month, that pulses once whole. */
+const SeasonRing = ({ tier, still }: { tier: FireTier; still: boolean }) => {
+    const { n, start, gap } = BEATS.quarter;
+    const box = RING_R * 2 + 20;
+    const c = box / 2;
+    return (
+        <m.svg
+            width={box}
+            height={box}
+            aria-hidden
+            className="absolute"
+            style={{ left: STAGE_W / 2 - c, top: RING_CY - c, filter: `drop-shadow(0 0 8px ${tier.accent})` }}
+            animate={still ? undefined : { scale: [1, 1.06, 1] }}
+            transition={{ duration: 1.6, delay: start + n * gap, repeat: Infinity, repeatDelay: 0.6, ease: 'easeInOut' }}
+        >
+            <circle cx={c} cy={c} r={RING_R} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth={6} />
+            {Array.from({ length: n }, (_, i) => (
+                <m.path
+                    key={i}
+                    d={arc(c, RING_R, i * 120 + 6, i * 120 + 114)}
+                    fill="none"
+                    stroke={i === n - 1 ? '#FFFFFF' : tier.accent}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                    initial={{ pathLength: still ? 1 : 0, opacity: still ? 0 : 1 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={
+                        still
+                            ? { duration: 0.24 }
+                            : { duration: gap * 0.9, delay: start + i * gap, ease: 'easeOut' }
+                    }
+                />
+            ))}
+        </m.svg>
+    );
+};
+
+const RAY_D = 84;
+const RAY_LEN = 46;
+const RAY_CY = FLAME_CY - 10;
+
+/** Six months: six rays of a rising sun fan out over the flame, one a month, then shine. */
+const SunRays = ({ tier, still }: { tier: FireTier; still: boolean }) => {
+    const { n, start, gap } = BEATS.half;
+    return (
+        <>
+            {Array.from({ length: n }, (_, i) => {
+                // Left to right across the top half: -75° … 75°.
+                const angle = -75 + i * 30;
+                return (
+                    <div
+                        key={i}
+                        className="absolute"
+                        style={{ left: STAGE_W / 2, top: RAY_CY, width: 0, height: 0, transform: `rotate(${angle}deg)` }}
+                    >
+                        <m.div
+                            className="absolute rounded-full"
+                            style={{
+                                left: -5,
+                                top: -(RAY_D + RAY_LEN),
+                                width: 10,
+                                height: RAY_LEN,
+                                transformOrigin: '50% 100%',
+                                background: `linear-gradient(to top, ${tier.accent}, #FFFFFF)`,
+                                boxShadow: `0 0 10px ${tier.accent}`,
+                            }}
+                            initial={{ scaleY: still ? 1 : 0, opacity: still ? 0 : 1 }}
+                            animate={still ? { scaleY: 1, opacity: 1 } : { scaleY: 1, opacity: [1, 1, 0.55, 1] }}
+                            transition={
+                                still
+                                    ? { duration: 0.24 }
+                                    : {
+                                          scaleY: { ...POP, delay: start + i * gap },
+                                          opacity: {
+                                              duration: 2,
+                                              times: [0, 0.4, 0.7, 1],
+                                              delay: start + n * gap,
+                                              repeat: Infinity,
+                                          },
+                                      }
+                            }
+                        />
+                    </div>
+                );
+            })}
+        </>
+    );
+};
 
 /** A trophy that rises beside the flame on the other tens. */
 const Trophy = ({ still }: { still: boolean }) => (
@@ -252,7 +495,7 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
     const tier = fireTier(days);
     const milestone = milestoneFor(days);
     /** On a new-fire day the flame starts in the old colour and changes on landing. */
-    const before = milestone?.kind === 'new-fire' && days ? fireTier(days - 1) : tier;
+    const before = startsFire(days) && days ? fireTier(days - 1) : tier;
     const [shown, setShown] = useState(still && days ? days : 0);
     const [landed, setLanded] = useState(still || !days);
     const skip = useRef<(() => void) | null>(null);
@@ -342,6 +585,24 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
         }
         continueRef.current?.focus({ preventScroll: true });
     }, [landed, days]);
+
+    // A stretch of time: a rising tick on each beat (a week of the month, a
+    // month of the season, the half year or the year).
+    const span: Span | null = milestone && milestone.kind in BEATS ? (milestone.kind as Span) : null;
+    useEffect(() => {
+        if (!landed || !span || still) return;
+        const { n, start, gap } = BEATS[span];
+        const timers = Array.from({ length: n }, (_, i) =>
+            window.setTimeout(
+                () => {
+                    playTick(i / (n - 1));
+                    vibrate(8);
+                },
+                (start + i * gap) * 1000 + 120,
+            ),
+        );
+        return () => timers.forEach((t) => window.clearTimeout(t));
+    }, [landed, span, still]);
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
@@ -453,6 +714,10 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                             />
                         ))}
 
+                    {landed && days && milestone?.kind === 'year' && <YearRing tier={tier} still={still} />}
+                    {landed && days && milestone?.kind === 'month' && <Moon still={still} />}
+                    {landed && days && milestone?.kind === 'quarter' && <SeasonRing tier={tier} still={still} />}
+                    {landed && days && milestone?.kind === 'half' && <SunRays tier={tier} still={still} />}
                     {landed && days && milestone?.kind === 'new-fire' && <Wings tier={tier} still={still} />}
                     {landed && days && milestone?.kind === 'ten' && <Trophy still={still} />}
 
@@ -603,7 +868,15 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                                         className="text-[11px] font-extrabold tracking-[1.8px]"
                                         style={{ color: tier.accent }}
                                     >
-                                        {milestone.kind === 'new-fire' ? 'NEW FIRE UNLOCKED' : `${days}-DAY MILESTONE`}
+                                        {milestone.kind === 'year'
+                                            ? yearsWords(milestone.years)
+                                            : milestone.kind === 'month' ||
+                                                milestone.kind === 'quarter' ||
+                                                milestone.kind === 'half'
+                                              ? SPAN_WORDS[milestone.kind]
+                                              : milestone.kind === 'new-fire'
+                                              ? 'NEW FIRE UNLOCKED'
+                                              : `${days}-DAY MILESTONE`}
                                     </span>
                                     <span className="mt-0.5 text-lg font-extrabold leading-6 text-white">
                                         {tier.emoji} {tier.name}
