@@ -51,6 +51,10 @@ GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
 
 _STATE_SALT = "faithtribe.google-oauth"
 _TICKET_PREFIX = "google:ticket:"
+# Website-to-web-app handoffs. Kept apart from Google tickets: a website
+# session does not prove the person owns their email, so redeeming one must
+# not mark the email verified the way a Google sign-in does.
+_HANDOFF_PREFIX = "handoff:ticket:"
 _SIGNUP_TICKET_PREFIX = "google:signup:"
 _JWKS_CACHE_KEY = "google:jwks"
 _TICKET_TTL = 90  # seconds
@@ -251,22 +255,22 @@ def verify_google_id_token(id_token):
 # ─── Short-lived tickets ───────────────────────────────────────────────────
 
 
-def _issue_ticket(user):
+def _issue_ticket(user, prefix=_TICKET_PREFIX):
     """A single-use handle the app exchanges for a session, or '' if it cannot be kept."""
     ticket = secrets.token_urlsafe(32)
     try:
-        cache.set(_TICKET_PREFIX + ticket, str(user.pk), _TICKET_TTL)
+        cache.set(prefix + ticket, str(user.pk), _TICKET_TTL)
     except Exception:
         logger.exception("[GoogleAuth] could not store the sign-in ticket")
         return ""
     return ticket
 
 
-def _consume_ticket(ticket):
+def _consume_ticket(ticket, prefix=_TICKET_PREFIX):
     """The user a ticket belongs to, once. None if it is unknown or already used."""
     if not isinstance(ticket, str) or len(ticket) < 20:
         return None
-    key = _TICKET_PREFIX + ticket
+    key = prefix + ticket
     try:
         user_id = cache.get(key)
     except Exception:
@@ -505,13 +509,22 @@ class GoogleExchangeView(APIView):
     def post(self, request):
         from .views import google_login_response  # avoids a circular import
 
-        user = _consume_ticket(request.data.get("code", ""))
-        if user is None:
-            return Response(
-                {"detail": "That sign-in link has expired. Try again."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        return google_login_response(user, request)
+        from .views import session_response
+
+        code = request.data.get("code", "")
+        user = _consume_ticket(code)
+        if user is not None:
+            return google_login_response(user, request)
+        # A handoff from the website: the same sign-in, but it says nothing
+        # about who owns the email, so the account's verification is left as
+        # it is.
+        user = _consume_ticket(code, prefix=_HANDOFF_PREFIX)
+        if user is not None:
+            return session_response(user, request=request)
+        return Response(
+            {"detail": "That sign-in link has expired. Try again."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
 
 class HandoffView(APIView):
@@ -520,7 +533,8 @@ class HandoffView(APIView):
     the web app.
 
     The website and the web app live on different addresses, so a session on
-    one is not a session on the other. The website asks for a code here and
+    one is not a session on the other. The code is a handoff ticket, not a
+    Google one, so it does not mark the email verified. The website asks for a code here and
     opens the web app's sign-in landing (``/auth/google?code=…``), which
     swaps it through ``/auth/google/exchange/`` like a Google sign-in. The
     code lasts 90 seconds and works once, and only a signed-in request can get
@@ -530,7 +544,7 @@ class HandoffView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        code = _issue_ticket(request.user)
+        code = _issue_ticket(request.user, prefix=_HANDOFF_PREFIX)
         if not code:
             return Response(
                 {"detail": "Could not open the app just now. Try again."},

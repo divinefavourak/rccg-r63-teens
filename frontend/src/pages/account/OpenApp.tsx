@@ -25,15 +25,27 @@ const APP = APP_LINKS.web.replace(/\/+$/, '');
 const OpenApp = () => {
     const [failed, setFailed] = useState(false);
     const started = useRef(false);
+    // Set when the page unmounts, so a slow handoff does not pull someone off
+    // the page they chose meanwhile (My tickets, Settings). Cleared on mount,
+    // because StrictMode mounts twice; `started` keeps it to one request.
+    const left = useRef(false);
 
     useEffect(() => {
-        if (started.current) return;
-        started.current = true;
-        api.post<{ code: string }>('/auth/handoff/')
-            .then(({ data }) => {
-                window.location.replace(`${APP}/auth/google?code=${encodeURIComponent(data.code)}`);
-            })
-            .catch(() => setFailed(true));
+        left.current = false;
+        if (!started.current) {
+            started.current = true;
+            api.post<{ code: string }>('/auth/handoff/')
+                .then(({ data }) => {
+                    if (left.current) return;
+                    window.location.replace(`${APP}/auth/google?code=${encodeURIComponent(data.code)}`);
+                })
+                .catch(() => {
+                    if (!left.current) setFailed(true);
+                });
+        }
+        return () => {
+            left.current = true;
+        };
     }, []);
 
     return (

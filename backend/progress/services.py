@@ -255,7 +255,7 @@ def streak_for(user):
     return state
 
 
-def live_length(user, state, today=None):
+def live_length(user, state, today=None, balance=None):
     """
     The streak as it stands today, for display.
 
@@ -265,6 +265,9 @@ def live_length(user, state, today=None):
     today or yesterday, or the days missed so far are covered by a pause or
     could be bridged by Grace Days), and 0 once it cannot. Nothing is written:
     Grace is only spent when the teen actually comes back.
+
+    `balance` is the Grace balance read *before* `state` (see
+    `live_streak_for`); omitted, it is read here.
     """
     last = state.last_active_on
     if last is None or not state.current_length:
@@ -276,7 +279,9 @@ def live_length(user, state, today=None):
     missed = (today - last).days - 1
     if _gap_covered_by_pause(user, last, today):
         return state.current_length
-    if missed <= MAX_CONSECUTIVE_GRACE_COVER and grace_balance(user) >= missed:
+    if balance is None:
+        balance = grace_balance(user)
+    if missed <= MAX_CONSECUTIVE_GRACE_COVER and balance >= missed:
         return state.current_length
     return 0
 
@@ -287,9 +292,15 @@ def live_streak_for(user):
 
     A copy, never saved: the stored state is the engine's, and only
     `_advance_streak` writes it.
+
+    The Grace balance is read before the state. An action that spends Grace
+    commits both together, so a balance that already shows the spend means
+    the state read after it shows the advanced run too. Read the other way
+    round, an old state with the new balance could report a live run as 0.
     """
+    balance = grace_balance(user)
     state = copy(streak_for(user))
-    state.current_length = live_length(user, state)
+    state.current_length = live_length(user, state, balance=balance)
     return state
 
 

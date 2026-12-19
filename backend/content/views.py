@@ -302,6 +302,10 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
         # failed after the log committed, the retry would find created=False and
         # the action would be lost forever. One transaction keeps them consistent.
         with transaction.atomic():
+            # Taken first, so two reads at once are serialized: the second sees
+            # the streak the first left, and both report what they achieved
+            # (9→10, then 10→10) rather than the same 9→10 twice.
+            progress_services.lock_progress(user)
             log, created = UserReadLog.objects.get_or_create(user=user, devotional=devotional)
             streak_before = progress_services.live_streak_for(user).current_length
 
@@ -320,7 +324,7 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
                     # No TeenProfile: legacy streak not tracked, that's fine.
                     pass
 
-        state = progress_services.live_streak_for(user)
+            state = progress_services.live_streak_for(user)
         return Response({
             'success': True,
             'streak_days': state.current_length,

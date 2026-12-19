@@ -43,3 +43,10 @@ class HandoffTests(APITestCase):
         code = self.code()
         self.assertEqual(200, self.exchange(code).status_code)
         self.assertEqual(400, self.exchange(code).status_code)
+
+    def test_the_code_does_not_verify_the_email(self):
+        self.user.is_verified = False
+        self.user.save(update_fields=['is_verified'])
+        self.assertEqual(200, self.exchange(self.code()).status_code)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_verified)

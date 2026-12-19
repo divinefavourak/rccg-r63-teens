@@ -7,7 +7,8 @@
  *
  * The update goes to the `production` channel, which every production APK
  * built since over-the-air updates were added listens to. The phone downloads
- * it in the background and switches to it the next time the app is reopened.
+ * it in the background and offers to restart into it the next time the app
+ * comes back to the screen (or uses it at the next launch).
  *
  * Only JavaScript and assets travel this way. A change to native code (a new
  * Expo module or React Native library, a permission, the icon, app.json's
@@ -25,7 +26,14 @@ if (!message) {
 
 execFileSync(
   'npx',
-  ['eas-cli', 'update', '--channel', 'production', '--message', message, '--non-interactive'],
+  [
+    'eas-cli', 'update',
+    '--channel', 'production',
+    // Required from Expo SDK 55: which EAS environment's variables to use.
+    '--environment', 'production',
+    '--message', message,
+    '--non-interactive',
+  ],
   {
     stdio: 'inherit',
     // Bundled into the update, exactly as the production build profile does.

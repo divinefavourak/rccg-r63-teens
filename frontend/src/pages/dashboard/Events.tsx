@@ -93,7 +93,10 @@ const MyTickets = () => {
         if (term && !title.includes(term) && !(reg.registration_id || '').toLowerCase().includes(term)) return false;
         const start = reg.event_detail?.start_datetime;
         if (!start || filter === 'all') return true;
-        return filter === 'upcoming' ? new Date(start) > now : new Date(start) <= now;
+        // An event under way still counts as upcoming: that is when the pass
+        // is needed at the door. It is past once it has ended.
+        const end = new Date(reg.event_detail?.end_datetime || start);
+        return filter === 'upcoming' ? end > now : end <= now;
     });
 
     return (

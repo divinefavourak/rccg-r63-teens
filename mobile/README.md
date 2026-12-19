@@ -94,8 +94,9 @@ npm run update -- "what changed"
 
 That publishes to the `production` channel. Each phone checks when the app
 opens and whenever it comes back to the screen, downloads the update quietly,
-and switches to it the next time the app comes back from the background (or
-is reopened). Nobody reinstalls anything.
+and the next time the app comes back from the background asks "A new version
+is ready. Restart now?" ("Later" leaves it for the next launch, which uses it
+anyway). Nobody reinstalls anything.
 
 It only reaches APKs built with over-the-air updates in them, so the first
 production build after this was added has to be installed once by everyone.
