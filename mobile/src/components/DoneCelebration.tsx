@@ -908,6 +908,15 @@ function Moment({
   const wings = useSharedValue(0);
   const trophy = useSharedValue(0);
   const badge = useSharedValue(0);
+  // The streak usually arrives after opening, and the initial value above
+  // only counts once: when it comes, put the old fire back in front if this
+  // day starts a new one, so the change still happens on the landing.
+  useEffect(() => {
+    if (days == null || phase === 'landed') return;
+    change.value = startsFire(days) ? 0 : 1;
+    // Only when the streak arrives; the landing sets `change` itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [days]);
 
   // 1. The flame drops in.
   useEffect(() => {
