@@ -181,7 +181,7 @@
 /*
   The 200-day "Glory Fire" (components/site/fireTiers.ts): the streak flame
   cycles through every colour of fire. With reduced motion it holds still on
-  its first colour (the global rule below stops it).
+  its first colour: the global rule below stops it, and the base filter holds.
 */
 @keyframes fireGlory {
   from {
@@ -193,6 +193,8 @@
 }
 
 .fire-glory {
+  /* Held when the animation is stopped (reduce motion): the first colour, not the plain orange. */
+  filter: hue-rotate(0deg) saturate(1.3) brightness(1.1);
   animation: fireGlory 2.2s linear infinite;
 }
 
@@ -207,6 +209,8 @@
 }
 
 .fire-eternal {
+  /* Held when the animation is stopped (reduce motion): the first colour, not the plain orange. */
+  filter: hue-rotate(0deg) saturate(1.5) brightness(1.3);
   animation: fireEternal 1.1s linear infinite;
 }
 

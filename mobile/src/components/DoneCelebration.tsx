@@ -22,6 +22,7 @@ import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Rect,
 
 import {
   fireTier,
+  fireBefore,
   milestoneFor,
   SPAN_WORDS,
   startsFire,
@@ -100,13 +101,14 @@ const FLAME_CY = STAGE_H - FLAME * 0.45;
 const MILESTONES = new Set([7, 14, 30, 60, 100, 365]);
 
 /** The line under the week, in the voice of `11-content-strategy.md`. */
-function message(days: number, milestone: Milestone): string {
+function message(days: number, milestone: Milestone, unlocked: boolean): string {
   if (days === 1) return 'Day one. Every fire starts with a spark.';
   if (days === 7) return 'A whole week! God sees it. 🌱';
   if (milestone?.kind === 'year') {
+    const fire = unlocked ? ` And a new fire: ${milestone.tier.name}.` : '';
     return milestone.years === 1
-      ? '365 days. A whole year of showing up. God sees it. 🌱'
-      : `${days} days. ${milestone.years} whole years of showing up. God sees it. 🌱`;
+      ? `365 days. A whole year of showing up.${fire} God sees it. 🌱`
+      : `${days} days. ${milestone.years} whole years of showing up.${fire} God sees it. 🌱`;
   }
   if (milestone?.kind === 'month') return '30 days. A whole month of showing up. God sees it. 🌱';
   if (milestone?.kind === 'quarter') return '90 days. Three months, a whole season of showing up. God sees it. 🌱';
@@ -518,9 +520,10 @@ function Moon({ still }: { still: boolean }) {
   const wax = useSharedValue(still ? 1 : 0);
   useEffect(() => {
     rise.value = still ? withTiming(1, { duration: 240, ...TIMING }) : withDelay(100, withSpring(1, POP_SPRING), NEVER);
-    if (!still) {
-      wax.value = withDelay(start, withTiming(1, { duration: n * gap, easing: EASE_IN_OUT, reduceMotion: NEVER }), NEVER);
-    }
+    // With reduce motion (also switched on part-way), the moon is simply full.
+    wax.value = still
+      ? 1
+      : withDelay(start, withTiming(1, { duration: n * gap, easing: EASE_IN_OUT, reduceMotion: NEVER }), NEVER);
   }, [rise, wax, still, n, start, gap]);
   const moonStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, rise.value * 1.5),
@@ -581,7 +584,10 @@ function SeasonArc({ i, tier, still }: { i: number; tier: FireTier; still: boole
   const { n, start, gap } = BEATS.quarter;
   const t = useSharedValue(still ? 1 : 0);
   useEffect(() => {
-    if (still) return;
+    if (still) {
+      t.value = 1;
+      return;
+    }
     t.value = withDelay(start + i * gap, withTiming(1, { duration: gap * 0.9, ...TIMING }), NEVER);
   }, [t, i, still, start, gap]);
   const props = useAnimatedProps(() => ({ strokeDashoffset: ARC_LEN * (1 - t.value) }));
@@ -650,7 +656,11 @@ function SunRay({ i, tier, still }: { i: number; tier: FireTier; still: boolean 
   const grow = useSharedValue(still ? 1 : 0);
   const shine = useSharedValue(0);
   useEffect(() => {
-    if (still) return;
+    if (still) {
+      grow.value = 1;
+      shine.value = 0;
+      return;
+    }
     grow.value = withDelay(start + i * gap, withSpring(1, POP_SPRING), NEVER);
     shine.value = withDelay(
       start + n * gap,
@@ -805,11 +815,18 @@ function focusFor(view: View | Text | null) {
 
 export function DoneCelebration({
   streak,
+  previous,
   onDone,
   returnFocusTo,
 }: {
   /** The streak after this reading, once the server has it; null until then. */
   streak: number | null;
+  /**
+   * The streak before this reading, when known. It decides what the reading
+   * achieved: 9 → 11 after a Grace Day still unlocks Golden Fire, and a reading
+   * on a day already counted (10 → 10) celebrates nothing again.
+   */
+  previous?: number | null;
   onDone: () => void;
   /**
    * Where a screen reader's focus goes once it closes: the reader's "Done for
@@ -841,6 +858,7 @@ export function DoneCelebration({
       {stillAtOpen.current == null ? null : (
         <Moment
           streak={streak}
+          previous={previous}
           onDone={close}
           still={stillAtOpen.current}
           stillNow={setting ?? stillAtOpen.current}
@@ -853,12 +871,14 @@ export function DoneCelebration({
 
 function Moment({
   streak,
+  previous,
   onDone,
   still,
   stillNow,
   controls,
 }: {
   streak: number | null;
+  previous: number | null | undefined;
   onDone: () => void;
   still: boolean;
   stillNow: boolean;
@@ -867,9 +887,16 @@ function Moment({
   const sounds = useStreakSounds();
   const days = streak != null && streak > 0 ? streak : null;
   const tier = fireTier(days);
-  const milestone = milestoneFor(days);
-  /** On a new-fire day the flame starts in the old colour and changes on landing. */
-  const before = startsFire(days) ? fireTier(days! - 1) : tier;
+  const milestone = milestoneFor(days, previous);
+  /** A new colour of fire with this reading: the flame starts in the old one and changes on landing. */
+  const unlocked = startsFire(days, previous);
+  const before = fireBefore(days, previous);
+  /**
+   * Reduce motion as it is now. The milestone pieces follow it live, so
+   * switching it on part-way settles them and stops their beats (the count
+   * itself is finished by `stillNow` below).
+   */
+  const quiet = still || stillNow;
 
   /**
    * waiting → counting → landed, or waiting → fallback when the streak never
@@ -904,7 +931,7 @@ function Moment({
   const numberIn = useSharedValue(0);
   const leave = useSharedValue(1);
   /** 0 = the old fire, 1 = the new one (only moves on a new-fire day). */
-  const change = useSharedValue(startsFire(days) ? 0 : 1);
+  const change = useSharedValue(unlocked ? 0 : 1);
   const wings = useSharedValue(0);
   const trophy = useSharedValue(0);
   const badge = useSharedValue(0);
@@ -913,10 +940,10 @@ function Moment({
   // day starts a new one, so the change still happens on the landing.
   useEffect(() => {
     if (days == null || phase === 'landed') return;
-    change.value = startsFire(days) ? 0 : 1;
+    change.value = unlocked ? 0 : 1;
     // Only when the streak arrives; the landing sets `change` itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days]);
+  }, [days, previous]);
 
   // 1. The flame drops in.
   useEffect(() => {
@@ -1018,7 +1045,8 @@ function Moment({
       AccessibilityInfo.announceForAccessibility(
         `Done for today. ${days}-day streak.` +
           (milestone?.kind === 'year'
-            ? ` ${milestone.years === 1 ? 'One whole year' : `${milestone.years} years`}.`
+            ? ` ${milestone.years === 1 ? 'One whole year' : `${milestone.years} years`}.` +
+              (unlocked ? ` New fire: ${milestone.tier.name}.` : '')
             : milestone?.kind === 'new-fire'
               ? ` New fire: ${milestone.tier.name}.`
               : milestone
@@ -1071,7 +1099,7 @@ function Moment({
   // the month, a month of the season, the half year or the year).
   const span: Span | null = milestone && milestone.kind in BEATS ? (milestone.kind as Span) : null;
   useEffect(() => {
-    if (phase !== 'landed' || !span || still) return;
+    if (phase !== 'landed' || !span || quiet) return;
     const { n, start, gap } = BEATS[span];
     const timers = Array.from({ length: n }, (_, i) =>
       setTimeout(
@@ -1083,7 +1111,7 @@ function Moment({
       ),
     );
     return () => timers.forEach(clearTimeout);
-  }, [phase, span, still, sounds]);
+  }, [phase, span, quiet, sounds]);
 
   const dismiss = useCallback(() => {
     leave.value = withTiming(0, { duration: LEAVE_MS, ...TIMING }, (finished) => {
@@ -1188,12 +1216,12 @@ function Moment({
           {!still && <Shockwave t={wave1} size={170} color={tier.accent} />}
           {!still && <Shockwave t={wave2} size={170} color={tier.accent} />}
 
-          {milestone?.kind === 'year' && phase === 'landed' && <YearRing tier={tier} still={still} />}
-          {milestone?.kind === 'month' && phase === 'landed' && <Moon still={still} />}
-          {milestone?.kind === 'quarter' && phase === 'landed' && <SeasonRing tier={tier} still={still} />}
-          {milestone?.kind === 'half' && phase === 'landed' && <SunRays tier={tier} still={still} />}
-          {milestone?.kind === 'new-fire' && <Wings open={wings} still={still} tier={tier} />}
-          {milestone?.kind === 'ten' && <Trophy t={trophy} still={still} />}
+          {milestone?.kind === 'year' && phase === 'landed' && <YearRing tier={tier} still={quiet} />}
+          {milestone?.kind === 'month' && phase === 'landed' && <Moon still={quiet} />}
+          {milestone?.kind === 'quarter' && phase === 'landed' && <SeasonRing tier={tier} still={quiet} />}
+          {milestone?.kind === 'half' && phase === 'landed' && <SunRays tier={tier} still={quiet} />}
+          {milestone?.kind === 'new-fire' && <Wings open={wings} still={quiet} tier={tier} />}
+          {milestone?.kind === 'ten' && <Trophy t={trophy} still={quiet} />}
 
           <Animated.View style={[styles.flame, flameStyle]}>
             {/* Both fires are loaded from the start, so the change on landing
@@ -1261,7 +1289,7 @@ function Moment({
                 >
                   <Text style={[styles.badgeKicker, { color: tier.accent }]}>
                     {milestone.kind === 'year'
-                      ? yearsWords(milestone.years)
+                      ? yearsWords(milestone.years) + (unlocked ? ' · NEW FIRE' : '')
                       : milestone.kind === 'month' || milestone.kind === 'quarter' || milestone.kind === 'half'
                         ? SPAN_WORDS[milestone.kind]
                         : milestone.kind === 'new-fire'
@@ -1274,7 +1302,7 @@ function Moment({
                 </Animated.View>
               ) : null}
               <Week days={days} ignite={ignite} still={still} tier={tier} />
-              <Text style={styles.message}>{message(days, milestone)}</Text>
+              <Text style={styles.message}>{message(days, milestone, unlocked)}</Text>
             </>
           ) : (
             <Text style={styles.message}>Your reading is marked. See you tomorrow.</Text>

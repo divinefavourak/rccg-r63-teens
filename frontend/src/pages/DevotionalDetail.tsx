@@ -42,6 +42,8 @@ const DevotionalDetail = () => {
     /** The short celebration after "Mark as read", and the day it shows. */
     const [celebrating, setCelebrating] = useState(false);
     const [celebrationDay, setCelebrationDay] = useState<number | null>(null);
+    /** The streak before this reading, when it had loaded: what the reading achieved is the step from it. */
+    const [celebrationBefore, setCelebrationBefore] = useState<number | null>(null);
     /**
      * The reading this visit marked as read. The page's first `my_reads`
      * request can answer after `mark_read` does; when it does, its older
@@ -94,6 +96,7 @@ const DevotionalDetail = () => {
             const { data } = await api.post(`/content/devotionals/${id}/mark_read/`);
             justRead.current = id ?? null;
             setIsRead(true);
+            setCelebrationBefore(streak?.streak_days ?? null);
             setStreak({ streak_days: data.streak_days, total_read: data.total_read });
             // The celebration says it now; a toast on top would say it twice.
             // Its day comes from this answer, not from whatever state says later.
@@ -386,6 +389,7 @@ const DevotionalDetail = () => {
             <DoneCelebration
                 open={celebrating}
                 streak={celebrationDay}
+                previous={celebrationBefore}
                 onClose={endCelebration}
                 warm={isAuthenticated}
             />

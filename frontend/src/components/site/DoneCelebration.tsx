@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, m, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
+import { AnimatePresence, m, useIsPresent, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import trophyImg from '../../assets/site/objects/trophy.webp';
 import {
+    fireBefore,
     fireStyle,
     fireTier,
     milestoneFor,
@@ -69,13 +70,15 @@ const FLAME_CY = STAGE_H - FLAME * 0.45;
 
 const MILESTONES = new Set([7, 14, 30, 60, 100, 365]);
 
-const message = (days: number, milestone: Milestone) => {
+const message = (days: number, milestone: Milestone, unlocked: boolean) => {
     if (days === 1) return 'Day one. Every fire starts with a spark.';
     if (days === 7) return 'A whole week! God sees it. 🌱';
-    if (milestone?.kind === 'year')
+    if (milestone?.kind === 'year') {
+        const fire = unlocked ? ` And a new fire: ${milestone.tier.name}.` : '';
         return milestone.years === 1
-            ? '365 days. A whole year of showing up. God sees it. 🌱'
-            : `${days} days. ${milestone.years} whole years of showing up. God sees it. 🌱`;
+            ? `365 days. A whole year of showing up.${fire} God sees it. 🌱`
+            : `${days} days. ${milestone.years} whole years of showing up.${fire} God sees it. 🌱`;
+    }
     if (milestone?.kind === 'month') return '30 days. A whole month of showing up. God sees it. 🌱';
     if (milestone?.kind === 'quarter') return '90 days. Three months, a whole season of showing up. God sees it. 🌱';
     if (milestone?.kind === 'half') return '180 days. Half a year of showing up. God sees it. 🌱';
@@ -476,6 +479,12 @@ type Props = {
     open: boolean;
     /** The streak after this reading; when unknown, it just says done. */
     streak: number | null;
+    /**
+     * The streak before this reading, when known. It decides what the reading
+     * achieved: 9 → 11 still unlocks Golden Fire, and a second reading on a day
+     * already counted (10 → 10) celebrates nothing again.
+     */
+    previous?: number | null;
     onClose: () => void;
     /** True where the moment can come (a signed-in reader): fetch the flame and sounds now. */
     warm?: boolean;
@@ -490,12 +499,23 @@ const warmFire = () => {
     img.src = FIRE;
 };
 
-const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: () => void; still: boolean }) => {
+const Moment = ({
+    streak,
+    previous,
+    onClose,
+    still,
+}: {
+    streak: number | null;
+    previous: number | null | undefined;
+    onClose: () => void;
+    still: boolean;
+}) => {
     const days = streak && streak > 0 ? streak : null;
     const tier = fireTier(days);
-    const milestone = milestoneFor(days);
+    const milestone = milestoneFor(days, previous);
+    const unlocked = startsFire(days, previous);
     /** On a new-fire day the flame starts in the old colour and changes on landing. */
-    const before = startsFire(days) && days ? fireTier(days - 1) : tier;
+    const before = fireBefore(days, previous);
     const [shown, setShown] = useState(still && days ? days : 0);
     const [landed, setLanded] = useState(still || !days);
     const skip = useRef<(() => void) | null>(null);
@@ -589,8 +609,10 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
     // A stretch of time: a rising tick on each beat (a week of the month, a
     // month of the season, the half year or the year).
     const span: Span | null = milestone && milestone.kind in BEATS ? (milestone.kind as Span) : null;
+    // False once Continue or Escape starts the exit: no beat plays while it fades out.
+    const present = useIsPresent();
     useEffect(() => {
-        if (!landed || !span || still) return;
+        if (!landed || !span || still || !present) return;
         const { n, start, gap } = BEATS[span];
         const timers = Array.from({ length: n }, (_, i) =>
             window.setTimeout(
@@ -602,7 +624,7 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
             ),
         );
         return () => timers.forEach((t) => window.clearTimeout(t));
-    }, [landed, span, still]);
+    }, [landed, span, still, present]);
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
@@ -869,7 +891,7 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                                         style={{ color: tier.accent }}
                                     >
                                         {milestone.kind === 'year'
-                                            ? yearsWords(milestone.years)
+                                            ? yearsWords(milestone.years) + (unlocked ? ' · NEW FIRE' : '')
                                             : milestone.kind === 'month' ||
                                                 milestone.kind === 'quarter' ||
                                                 milestone.kind === 'half'
@@ -885,7 +907,7 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
                             )}
                             <Week days={days} lit={landed} tier={tier} />
                             <p className="mt-[18px] text-center text-base font-semibold leading-[23px] text-white/80">
-                                {message(days, milestone)}
+                                {message(days, milestone, unlocked)}
                             </p>
                         </>
                     ) : (
@@ -911,7 +933,7 @@ const Moment = ({ streak, onClose, still }: { streak: number | null; onClose: ()
     );
 };
 
-const DoneCelebration = ({ open, streak, onClose, warm }: Props) => {
+const DoneCelebration = ({ open, streak, previous, onClose, warm }: Props) => {
     const still = useReducedMotion() ?? false;
 
     useEffect(() => {
@@ -922,7 +944,7 @@ const DoneCelebration = ({ open, streak, onClose, warm }: Props) => {
 
     if (typeof document === 'undefined') return null;
     return createPortal(
-        <AnimatePresence>{open && <Moment streak={streak} onClose={onClose} still={still} />}</AnimatePresence>,
+        <AnimatePresence>{open && <Moment streak={streak} previous={previous} onClose={onClose} still={still} />}</AnimatePresence>,
         document.body,
     );
 };

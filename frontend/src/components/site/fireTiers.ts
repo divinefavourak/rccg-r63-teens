@@ -211,9 +211,6 @@ export const fireTier = (days: number | null | undefined): FireTier => {
     return tier;
 };
 
-/** Does a new colour of fire start on day `days`? (The flame lands in the old one and changes.) */
-export const startsFire = (days: number | null | undefined): boolean =>
-    !!days && days > 0 && fireTier(days).from === days;
 
 /** The badge's first line for a stretch of time. */
 export const SPAN_WORDS = { month: 'ONE WHOLE MONTH', quarter: 'THREE MONTHS', half: 'SIX MONTHS' } as const;
@@ -240,19 +237,40 @@ export type Milestone =
     | null;
 
 /**
- * What today's number is, as a milestone: every whole year, every day a new
- * fire starts, and every 10th day. A year wins over the rest (365 is also the
- * day Midnight Fire starts; the flame still changes colour on it).
+ * Did this reading carry the run over `n`? With the run before the reading
+ * known, any step across counts (9 → 11 after a Grace Day crosses 10) and a
+ * reading that leaves the run where it was (10 → 10, the day already counted)
+ * crosses nothing. Without it, only landing exactly on `n` does.
  */
-export const milestoneFor = (days: number | null | undefined): Milestone => {
+const crossed = (n: number, days: number, previous: number | null | undefined): boolean =>
+    previous != null ? previous < n && n <= days : days === n;
+
+/** Did a new colour of fire start with this reading? (The flame lands in the old one and changes.) */
+export const startsFire = (days: number | null | undefined, previous?: number | null): boolean =>
+    !!days && days > 0 && fireTier(days).from > 0 && crossed(fireTier(days).from, days, previous);
+
+/** The fire before this reading: the run before it when known, else the day before. */
+export const fireBefore = (days: number | null | undefined, previous?: number | null): FireTier =>
+    startsFire(days, previous) ? fireTier(previous ?? (days as number) - 1) : fireTier(days);
+
+/**
+ * What this reading is, as a milestone: a whole year, a new fire, one month,
+ * three months, six months, or another ten days. A year wins over the rest:
+ * 365 is also the day Midnight Fire starts, and the celebration says so too
+ * (`startsFire`). `previous` is the run before the reading, when known.
+ */
+export const milestoneFor = (days: number | null | undefined, previous?: number | null): Milestone => {
     if (!days || days <= 0) return null;
+    if (previous != null && previous >= days) return null;
     const tier = fireTier(days);
-    if (days % 365 === 0) return { kind: 'year', tier, years: days / 365 };
-    if (days === 30) return { kind: 'month', tier };
-    if (days === 90) return { kind: 'quarter', tier };
-    if (days === 180) return { kind: 'half', tier };
-    if (tier.from === days) return { kind: 'new-fire', tier };
-    return days % 10 === 0 ? { kind: 'ten', tier } : null;
+    const step = (size: number) =>
+        previous != null ? Math.floor(days / size) > Math.floor(previous / size) : days % size === 0;
+    if (step(365)) return { kind: 'year', tier, years: Math.floor(days / 365) };
+    if (startsFire(days, previous)) return { kind: 'new-fire', tier };
+    if (crossed(30, days, previous)) return { kind: 'month', tier };
+    if (crossed(90, days, previous)) return { kind: 'quarter', tier };
+    if (crossed(180, days, previous)) return { kind: 'half', tier };
+    return step(10) ? { kind: 'ten', tier } : null;
 };
 
 /** Style for an <img> of the fire in a tier's colour. Glory cycles through every colour. */
