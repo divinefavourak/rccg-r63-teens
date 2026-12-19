@@ -163,8 +163,8 @@ const TicketPreview = () => {
         <p className="text-gray-600 dark:text-gray-400 text-lg font-semibold">Registration not found.</p>
         <div className="flex gap-3">
           <Link to="/events"    className="btn-primary px-6 py-3">Browse Events</Link>
-          <Link to="/dashboard" className="px-6 py-3 rounded-xl border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 font-semibold hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-            My Dashboard
+          <Link to="/dashboard/events" className="px-6 py-3 rounded-xl border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 font-semibold hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+            My tickets
           </Link>
         </div>
       </div>

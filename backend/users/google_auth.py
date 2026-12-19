@@ -514,6 +514,31 @@ class GoogleExchangeView(APIView):
         return google_login_response(user, request)
 
 
+class HandoffView(APIView):
+    """
+    ``POST /auth/handoff/`` — a one-time code that signs the same person in to
+    the web app.
+
+    The website and the web app live on different addresses, so a session on
+    one is not a session on the other. The website asks for a code here and
+    opens the web app's sign-in landing (``/auth/google?code=…``), which
+    swaps it through ``/auth/google/exchange/`` like a Google sign-in. The
+    code lasts 90 seconds and works once, and only a signed-in request can get
+    one.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        code = _issue_ticket(request.user)
+        if not code:
+            return Response(
+                {"detail": "Could not open the app just now. Try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response({"code": code})
+
+
 class GoogleSignupDetailsView(APIView):
     """``POST /auth/google/signup/`` — the name and email Google verified."""
 

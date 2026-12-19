@@ -19,6 +19,7 @@ urlpatterns = [
     path('google/start/', google_auth.GoogleStartView.as_view(), name='google_start'),
     path('google/callback/', google_auth.GoogleCallbackView.as_view(), name='google_callback'),
     path('google/exchange/', google_auth.GoogleExchangeView.as_view(), name='google_exchange'),
+    path('handoff/', google_auth.HandoffView.as_view(), name='handoff'),
     path('google/signup/', google_auth.GoogleSignupDetailsView.as_view(), name='google_signup'),
     path('google/complete/', google_auth.GoogleSignupCompleteView.as_view(), name='google_complete'),
     path('signup/start/', signup.SignupStartView.as_view(), name='signup_start'),
