@@ -8,6 +8,7 @@ import { useCompleteChallenge, useToday, useUnreadCount } from '../../src/api/qu
 import type { StreakState, TodayResponse } from '../../src/api/types';
 import { Icon } from '../../src/components/Icon';
 import { InstallHint } from '../../src/components/InstallHint';
+import { StreakFire } from '../../src/components/StreakFire';
 import { useNavClearance } from '../../src/components/useNavClearance';
 import { DAY_MS, inRun, startOfDay, streakWeek, streakWords } from '../../src/data/streak';
 import { useAuth } from '../../src/state/auth';
@@ -196,7 +197,7 @@ const Header = memo(function Header({
           accessibilityLabel={`${streak}-day streak`}
           className="h-10 flex-row items-center gap-1 rounded-full bg-ink pl-2 pr-3.5"
         >
-          <Object3D name="fire" size={26} />
+          <StreakFire days={streak} size={26} />
           <Text className="font-ui-sb text-[14px] leading-5 text-on-ink">{streak}</Text>
         </View>
       )}
@@ -408,7 +409,9 @@ function Challenge({ data, isGuest }: { data: TodayResponse; isGuest: boolean })
 // ─── Streak ────────────────────────────────────────────────────────────────
 
 function Streak({ streak, done }: { streak: StreakState; done: boolean }) {
-  return <StreakCard {...streakWords(streak, done)} week={streakWeek(streak, done)} />;
+  return (
+    <StreakCard days={streak.current_length} {...streakWords(streak, done)} week={streakWeek(streak, done)} />
+  );
 }
 
 // ─── Loading ───────────────────────────────────────────────────────────────

@@ -112,6 +112,7 @@ export default function KitScreen() {
           </View>
 
           <StreakCard
+            days={12}
             title="12-day streak"
             message="You showed up today. See you tomorrow."
             week={[

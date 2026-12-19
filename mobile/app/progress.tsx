@@ -4,6 +4,8 @@ import { Redirect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useProgress, useProgressCalendar } from '../src/api/queries';
+import { StreakFire } from '../src/components/StreakFire';
+import { fireTier, nextFireTier } from '../src/data/fireTiers';
 import { useAuth } from '../src/state/auth';
 import { Drawing, Object3D } from '../src/ui/art';
 import { StatTile } from '../src/ui/cards';
@@ -87,7 +89,7 @@ export default function ProgressScreen() {
               accessible
               accessibilityLabel={`Current streak: ${data.current_streak} ${
                 data.current_streak === 1 ? 'day' : 'days'
-              } in a row. ${encouragement(data.current_streak, data.longest_streak)}`}
+              } in a row. ${encouragement(data.current_streak, data.longest_streak)} ${fireLine(data.current_streak)}`}
               className="w-full gap-0.5 rounded-3xl bg-pop-amber p-5"
             >
               <View pointerEvents="none" style={{ position: 'absolute', right: -6, bottom: 12 }}>
@@ -108,6 +110,12 @@ export default function ProgressScreen() {
               <Text className="w-[55%] font-ui text-[14px] leading-5 text-pop-on">
                 {encouragement(data.current_streak, data.longest_streak)}
               </Text>
+              <View className="mt-3 w-[62%] flex-row items-center gap-2 self-start rounded-full bg-pop-on/[0.1] py-1 pl-1.5 pr-3">
+                <StreakFire days={data.current_streak} size={28} />
+                <Text className="flex-1 font-ui-sb text-[13px] leading-[18px] text-pop-on">
+                  {fireLine(data.current_streak)}
+                </Text>
+              </View>
             </View>
 
             {/* ── This month ────────────────────────────────────────── */}
@@ -223,6 +231,14 @@ function monthGrid(today: Date): (number | null)[][] {
   const weeks: (number | null)[][] = [];
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
   return weeks;
+}
+
+/** The fire the run burns with now, and the next colour it is heading for. */
+function fireLine(current: number): string {
+  const fire = fireTier(current);
+  const next = nextFireTier(current);
+  if (!next) return `${fire.name} ${fire.emoji}. The highest fire there is.`;
+  return `${fire.name} ${fire.emoji}. ${next.in} more ${next.in === 1 ? 'day' : 'days'} to ${next.tier.name}.`;
 }
 
 /** The line under the streak. Looks forward, never back at what was lost. */

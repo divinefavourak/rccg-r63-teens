@@ -61,6 +61,8 @@ export default function DevotionalScreen() {
   const donePill = useRef<View>(null);
   /** The streak after this reading, once a Today fetched after the mark has said it. */
   const [streakAfter, setStreakAfter] = useState<number | null>(null);
+  /** The streak before this reading, as Today last said it: what the reading achieved is the step from it. */
+  const [streakBefore, setStreakBefore] = useState<number | null>(null);
   const refetchToday = today.refetch;
 
   const devotional = query.data;
@@ -94,6 +96,7 @@ export default function DevotionalScreen() {
       markRead.mutate(devotionalId, {
         onSuccess: () => {
           setStreakAfter(null);
+          setStreakBefore(today.data?.streak?.current_length ?? null);
           setCelebrating(true);
           // The streak comes from a Today fetch started now, after the server
           // saved the read, so it counts it, whatever the clocks say (comparing
@@ -110,7 +113,7 @@ export default function DevotionalScreen() {
             .catch(() => {});
         },
       });
-  }, [devotionalId, isGuest, markRead, refetchToday]);
+  }, [devotionalId, isGuest, markRead, refetchToday, today.data]);
   const endCelebration = useCallback(() => setCelebrating(false), []);
 
   // No id in the link and today's has not loaded yet: still loading, not broken.
@@ -310,7 +313,14 @@ export default function DevotionalScreen() {
         />
       </Sheet>
 
-      {celebrating && <DoneCelebration streak={streakAfter} onDone={endCelebration} returnFocusTo={donePill} />}
+      {celebrating && (
+        <DoneCelebration
+          streak={streakAfter}
+          previous={streakBefore}
+          onDone={endCelebration}
+          returnFocusTo={donePill}
+        />
+      )}
     </View>
   );
 }

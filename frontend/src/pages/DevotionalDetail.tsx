@@ -12,6 +12,8 @@ import PageHeader from '../components/site/PageHeader';
 import { NextLinks } from '../components/site/ContentBlocks';
 import SiteButton from '../components/site/SiteButton';
 import DoneCelebration from '../components/site/DoneCelebration';
+import StreakFire from '../components/site/StreakFire';
+import { fireLine } from '../components/site/fireTiers';
 import { IN_VIEW, fadeUp, stagger } from '../components/site/motion';
 import { articleLd } from '../../seo/schema.mjs';
 import { devotionalDescription, devotionalTitle } from '../../seo/site.mjs';
@@ -40,6 +42,8 @@ const DevotionalDetail = () => {
     /** The short celebration after "Mark as read", and the day it shows. */
     const [celebrating, setCelebrating] = useState(false);
     const [celebrationDay, setCelebrationDay] = useState<number | null>(null);
+    /** The streak before this reading, when it had loaded: what the reading achieved is the step from it. */
+    const [celebrationBefore, setCelebrationBefore] = useState<number | null>(null);
     /**
      * The reading this visit marked as read. The page's first `my_reads`
      * request can answer after `mark_read` does; when it does, its older
@@ -92,6 +96,11 @@ const DevotionalDetail = () => {
             const { data } = await api.post(`/content/devotionals/${id}/mark_read/`);
             justRead.current = id ?? null;
             setIsRead(true);
+            // What the read achieved comes from the server's own before and
+            // after; the page's copy is only a fallback for an older server.
+            setCelebrationBefore(
+                typeof data.streak_before === 'number' ? data.streak_before : (streak?.streak_days ?? null),
+            );
             setStreak({ streak_days: data.streak_days, total_read: data.total_read });
             // The celebration says it now; a toast on top would say it twice.
             // Its day comes from this answer, not from whatever state says later.
@@ -302,6 +311,7 @@ const DevotionalDetail = () => {
                     <m.div variants={fadeUp} className="flex flex-col gap-5 border-t border-line-strong pt-6">
                         {isAuthenticated && streak && (streak.streak_days > 0 || streak.total_read > 0) && (
                             <div className="flex items-center gap-5 rounded-3xl bg-pop-amber px-5 py-4 text-pop-on">
+                                <StreakFire days={streak.streak_days} size={48} />
                                 <div className="text-center">
                                     <p className="text-display">{streak.streak_days}</p>
                                     <p className="text-label-sm uppercase tracking-[0.08em]">Day streak</p>
@@ -310,11 +320,14 @@ const DevotionalDetail = () => {
                                     <p className="text-display">{streak.total_read}</p>
                                     <p className="text-label-sm uppercase tracking-[0.08em]">Read</p>
                                 </div>
-                                <p className="flex-1 text-body-sm">
-                                    {streak.streak_days <= 1
-                                        ? 'Come back tomorrow to keep it going.'
-                                        : `${streak.streak_days} days in a row. Don’t break the chain.`}
-                                </p>
+                                <div className="flex-1 text-body-sm">
+                                    <p>
+                                        {streak.streak_days <= 1
+                                            ? 'Come back tomorrow to keep it going.'
+                                            : `${streak.streak_days} days in a row. Don’t break the chain.`}
+                                    </p>
+                                    <p className="mt-1 font-semibold">{fireLine(streak.streak_days)}</p>
+                                </div>
                             </div>
                         )}
 
@@ -380,6 +393,7 @@ const DevotionalDetail = () => {
             <DoneCelebration
                 open={celebrating}
                 streak={celebrationDay}
+                previous={celebrationBefore}
                 onClose={endCelebration}
                 warm={isAuthenticated}
             />

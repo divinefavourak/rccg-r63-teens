@@ -25,6 +25,37 @@ Gamification in a discipleship product is spiritually dangerous if done careless
 - Every completed day plays the streak moment (`09-design-principles.md`): the count-up to today's number, with its own line at the milestones (7, 14, 30, 60, 100, 365), which also add a private milestone in Recognition.
 - The streak flame/leaf on Today is small and warm — a companion, not a taskmaster.
 
+### The fire's colours (2026-12-19)
+
+The streak fire changes colour as the current run grows. The colour follows the *current* run, so a reset goes back to the orange fire with the usual fresh-start words; the best run is still kept in Progress.
+
+| From day | Fire |
+|---|---|
+| 1 | 🔥 Spark (the original orange) |
+| 10 | ✨ Golden Fire |
+| 20 | ❤️‍🔥 Ruby Fire |
+| 40 | 🌸 Rose Fire |
+| 50 | 💜 Violet Fire |
+| 70 | 💙 Sapphire Fire |
+| 100 | 💚 Emerald Fire |
+| 150 | 💎 Diamond Fire |
+| 200 | 👑 Glory Fire (cycles through every colour) |
+| 250 | 🌊 Ocean Fire |
+| 300 | 🍋 Lime Fire |
+| 365 | 🌙 Midnight Fire (a whole year) |
+| 500 | 🤍 Silver Fire |
+| 750 | 🦪 Pearl Fire |
+| 1000 | 🌟 Eternal Fire (every colour, brighter and quicker) |
+
+Every 10th day is a milestone in the streak moment, and so is every day a new colour starts (365 included). On a day that reaches a new colour, the flame lands in its old colour and bursts into the new one, wings unfurl round it, and a "New fire unlocked" badge names it. On the other tens (60, 80, 110 …) a trophy rises beside the flame with a "60-day milestone" badge.
+
+Stretches of time have their own animations, each with a rising tick (and a light haptic tap in the app) on every beat:
+
+- **30 days, one month:** a moon beside the flame waxes from a thin crescent to full, a week at a time. Badge: "One whole month".
+- **90 days, three months:** a ring is drawn round the flame in three arcs, one a month, then pulses. Badge: "Three months".
+- **180 days, six months:** six rays of a rising sun fan out over the flame, one a month, then shine. Badge: "Six months".
+- **365 days, a year (and 730, 1095 …):** the sky fills with stars, then twelve stars, one a month, light round the flame and turn slowly together. Badge: "One whole year", "Two years" … On 365 the flame also changes to Midnight Fire. The fire's colour also shows on the streak card, the Today header and Progress, which also names the next fire and how many days away it is. Sources: `mobile/src/data/fireTiers.ts` and `frontend/src/components/site/fireTiers.ts` (keep them in step).
+
 ## Streak reminder strategy
 
 Streaks are habit infrastructure, and habits need cues. Faith Tribe deliberately reminds teens before a streak expires — the pattern proven by Duolingo, Snapchat, and YouVersion — while rejecting those products' shame mechanics. The reminder is the friend who texts "coming tonight?"; it is never the debt collector.

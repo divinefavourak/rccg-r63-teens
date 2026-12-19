@@ -216,7 +216,9 @@ function MemberMe() {
             (Teacher) · entry"). Ink, so it swaps with the theme like a button. */}
         {teacher.any && <TeacherToolsCard onOpen={() => router.push('/console')} />}
 
-        {streak && <StreakCard {...streakWords(streak, done)} week={streakWeek(streak, done)} />}
+        {streak && (
+          <StreakCard days={streak.current_length} {...streakWords(streak, done)} week={streakWeek(streak, done)} />
+        )}
 
         {/* ── Menu ────────────────────────────────────────────────────── */}
         <View className="w-full rounded-2xl bg-surf-raised px-4 py-1" style={ELEVATION.card}>
