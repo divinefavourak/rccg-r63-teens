@@ -4,6 +4,8 @@ an action arrives, so a run that ended must read 0 from the day it can no
 longer be continued, not keep its old length until the teen comes back.
 """
 import datetime
+from unittest import mock
+
 
 from django.test import TestCase
 
@@ -56,3 +58,13 @@ class LiveLengthTests(TestCase):
         services.live_streak_for(self.user)
         self.state.refresh_from_db()
         self.assertEqual(5, self.state.current_length)
+
+    def test_live_streak_for_reads_under_the_progress_lock(self):
+        # The state and the Grace balance must come from the same moment as
+        # the writer's, so the lock is taken before either is read.
+        order = []
+        real_lock, real_balance = services.lock_progress, services.grace_balance
+        with mock.patch.object(services, 'lock_progress', side_effect=lambda u: (order.append('lock'), real_lock(u))), \
+             mock.patch.object(services, 'grace_balance', side_effect=lambda u: (order.append('balance'), real_balance(u))[1]):
+            services.live_streak_for(self.user)
+        self.assertEqual(['lock', 'balance'], order)

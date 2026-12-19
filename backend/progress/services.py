@@ -293,13 +293,17 @@ def live_streak_for(user):
     A copy, never saved: the stored state is the engine's, and only
     `_advance_streak` writes it.
 
-    The Grace balance is read before the state. An action that spends Grace
-    commits both together, so a balance that already shows the spend means
-    the state read after it shows the advanced run too. Read the other way
-    round, an old state with the new balance could report a live run as 0.
+    The state and the Grace balance are read under the per-user lock that
+    `record_action` takes, so both come from the same moment. Read without it,
+    an action committing in between (one that spends Grace, or a backdated
+    one) could pair an old state with a new balance, or the reverse, and
+    report a live run as ended or an ended run as live. The lock is held only
+    for these two reads.
     """
-    balance = grace_balance(user)
-    state = copy(streak_for(user))
+    with transaction.atomic():
+        lock_progress(user)
+        balance = grace_balance(user)
+        state = copy(streak_for(user))
     state.current_length = live_length(user, state, balance=balance)
     return state
 
