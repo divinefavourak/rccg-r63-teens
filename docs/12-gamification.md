@@ -40,8 +40,14 @@ The streak fire changes colour as the current run grows. The colour follows the 
 | 100 | 💚 Emerald Fire |
 | 150 | 💎 Diamond Fire |
 | 200 | 👑 Glory Fire (cycles through every colour) |
+| 250 | 🌊 Ocean Fire |
+| 300 | 🍋 Lime Fire |
+| 365 | 🌙 Midnight Fire (a whole year) |
+| 500 | 🤍 Silver Fire |
+| 750 | 🦪 Pearl Fire |
+| 1000 | 🌟 Eternal Fire (every colour, brighter and quicker) |
 
-Every 10th day is a milestone in the streak moment. On a day that reaches a new colour, the flame lands in its old colour and bursts into the new one, wings unfurl round it, and a "New fire unlocked" badge names it. On the other tens (30, 60, 80, 90, 110 …) a trophy rises beside the flame with a "30-day milestone" badge. The fire's colour also shows on the streak card, the Today header and Progress, which also names the next fire and how many days away it is. Sources: `mobile/src/data/fireTiers.ts` and `frontend/src/components/site/fireTiers.ts` (keep them in step).
+Every 10th day is a milestone in the streak moment, and so is every day a new colour starts (365 included). On a day that reaches a new colour, the flame lands in its old colour and bursts into the new one, wings unfurl round it, and a "New fire unlocked" badge names it. On the other tens (30, 60, 80, 90, 110 …) a trophy rises beside the flame with a "30-day milestone" badge. The fire's colour also shows on the streak card, the Today header and Progress, which also names the next fire and how many days away it is. Sources: `mobile/src/data/fireTiers.ts` and `frontend/src/components/site/fireTiers.ts` (keep them in step).
 
 ## Streak reminder strategy
 

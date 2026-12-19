@@ -196,6 +196,20 @@
   animation: fireGlory 2.2s linear infinite;
 }
 
+/* The 1000-day "Eternal Fire": every colour again, brighter and quicker. */
+@keyframes fireEternal {
+  from {
+    filter: hue-rotate(0deg) saturate(1.5) brightness(1.3);
+  }
+  to {
+    filter: hue-rotate(360deg) saturate(1.5) brightness(1.3);
+  }
+}
+
+.fire-eternal {
+  animation: fireEternal 1.1s linear infinite;
+}
+
 /*
   Height-auto expansion without measuring anything in JS. Animating
   grid-template-rows from 0fr to 1fr is the one CSS technique that transitions to

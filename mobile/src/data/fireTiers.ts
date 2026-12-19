@@ -2,7 +2,8 @@
  * The streak fire's colours.
  *
  * The flame changes colour as a run grows: at 10 days, 20, 40, 50, 70, 100,
- * 150 and 200 (the user's list, 2026-12-19). Under 10 it is the ordinary
+ * 150 and 200 (the user's list, 2026-12-19), then
+ * 250, 300, 365 (a whole year), 500, 750 and 1000. Under 10 it is the ordinary
  * orange fire. A reset goes back to the orange fire with the usual fresh-start
  * words (12-gamification.md): the colour follows the current run, not the best.
  *
@@ -14,7 +15,7 @@
  * the same hue-rotate / saturate / brightness maths as the website's CSS
  * filter (`frontend/src/components/site/fireTiers.ts`), so the two match. React
  * Native has no image filter on iOS, which is why the app ships them baked.
- * Glory (200) cycles through every colour.
+ * Glory (200) and Eternal (1000) cycle through every colour.
  *
  * Keep this table in step with the website's copy.
  */
@@ -28,7 +29,13 @@ export type FireTierId =
   | 'sapphire'
   | 'emerald'
   | 'diamond'
-  | 'glory';
+  | 'glory'
+  | 'ocean'
+  | 'lime'
+  | 'midnight'
+  | 'silver'
+  | 'pearl'
+  | 'eternal';
 
 export interface FireTier {
   id: FireTierId;
@@ -148,6 +155,72 @@ export const FIRE_TIERS: FireTier[] = [
     celebrate: require('../../assets/fire-tiers/celebrate-glory.webp'),
     icon: require('../../assets/fire-tiers/icon-glory.webp'),
   },
+  {
+    id: 'ocean',
+    from: 250,
+    name: 'Ocean Fire',
+    emoji: '🌊',
+    accent: '#4FE0D0',
+    glow: ['#4FE0D0', '#14B8A6', '#0A7F7A'],
+    sparks: ['#B5F5EE', '#4FE0D0', '#14B8A6', '#E6FFFC', '#2DD4BF'],
+    celebrate: require('../../assets/fire-tiers/celebrate-ocean.webp'),
+    icon: require('../../assets/fire-tiers/icon-ocean.webp'),
+  },
+  {
+    id: 'lime',
+    from: 300,
+    name: 'Lime Fire',
+    emoji: '🍋',
+    accent: '#B5F23D',
+    glow: ['#B5F23D', '#84CC16', '#4D7C0F'],
+    sparks: ['#E4FBB0', '#B5F23D', '#84CC16', '#F5FFE0', '#A3E635'],
+    celebrate: require('../../assets/fire-tiers/celebrate-lime.webp'),
+    icon: require('../../assets/fire-tiers/icon-lime.webp'),
+  },
+  {
+    id: 'midnight',
+    from: 365,
+    name: 'Midnight Fire',
+    emoji: '🌙',
+    accent: '#8FA6FF',
+    glow: ['#7E9BFF', '#3F5BFF', '#1E2FB5'],
+    sparks: ['#C7D2FF', '#7E9BFF', '#3F5BFF', '#EEF1FF', '#6078FF'],
+    celebrate: require('../../assets/fire-tiers/celebrate-midnight.webp'),
+    icon: require('../../assets/fire-tiers/icon-midnight.webp'),
+  },
+  {
+    id: 'silver',
+    from: 500,
+    name: 'Silver Fire',
+    emoji: '🤍',
+    accent: '#E8E8EE',
+    glow: ['#F2F2F7', '#C4C4CE', '#8A8A96'],
+    sparks: ['#FFFFFF', '#E8E8EE', '#C4C4CE', '#F7F7FA', '#D9D9E0'],
+    celebrate: require('../../assets/fire-tiers/celebrate-silver.webp'),
+    icon: require('../../assets/fire-tiers/icon-silver.webp'),
+  },
+  {
+    id: 'pearl',
+    from: 750,
+    name: 'Pearl Fire',
+    emoji: '🦪',
+    accent: '#F5E6D3',
+    glow: ['#FFF1DE', '#E9CFAE', '#C9A57C'],
+    sparks: ['#FFFFFF', '#F5E6D3', '#E9CFAE', '#FFF8EE', '#F0D9BC'],
+    celebrate: require('../../assets/fire-tiers/celebrate-pearl.webp'),
+    icon: require('../../assets/fire-tiers/icon-pearl.webp'),
+  },
+  {
+    id: 'eternal',
+    from: 1000,
+    name: 'Eternal Fire',
+    emoji: '🌟',
+    accent: '#FFF4B8',
+    glow: ['#FFFFFF', '#FFD86B', '#B98CFF'],
+    sparks: ['#FFFFFF', '#FF5A4E', '#FFE066', '#4EE38A', '#5CC8FF', '#B98CFF', '#FF7AD9'],
+    celebrate: require('../../assets/fire-tiers/celebrate-eternal.webp'),
+    icon: require('../../assets/fire-tiers/icon-eternal.webp'),
+  },
 ];
 
 /** The fire for a streak of `days`. */
@@ -171,9 +244,10 @@ export type Milestone =
   | { kind: 'ten'; tier: FireTier }
   | null;
 
-/** What today's number is, as a milestone. Every 10th day is one. */
+/** What today's number is, as a milestone: every 10th day, and every day a new fire starts (365 is one). */
 export function milestoneFor(days: number | null | undefined): Milestone {
-  if (!days || days <= 0 || days % 10 !== 0) return null;
+  if (!days || days <= 0) return null;
   const tier = fireTier(days);
-  return tier.from === days ? { kind: 'new-fire', tier } : { kind: 'ten', tier };
+  if (tier.from === days) return { kind: 'new-fire', tier };
+  return days % 10 === 0 ? { kind: 'ten', tier } : null;
 }

@@ -2,7 +2,8 @@
   The streak fire's colours, on the website.
 
   The flame changes colour as a run grows: at 10 days, 20, 40, 50, 70, 100,
-  150 and 200 (the user's list, 2026-12-19). Under 10 it is the ordinary orange
+  150 and 200 (the user's list, 2026-12-19), then
+  250, 300, 365 (a whole year), 500, 750 and 1000. Under 10 it is the ordinary orange
   fire, and a reset goes back to it with the usual fresh-start words
   (12-gamification.md): the colour follows the current run, not the best.
 
@@ -25,7 +26,13 @@ export type FireTierId =
     | 'sapphire'
     | 'emerald'
     | 'diamond'
-    | 'glory';
+    | 'glory'
+    | 'ocean'
+    | 'lime'
+    | 'midnight'
+    | 'silver'
+    | 'pearl'
+    | 'eternal';
 
 export interface FireTier {
     id: FireTierId;
@@ -39,7 +46,7 @@ export interface FireTier {
     glow: [string, string, string];
     /** Embers and sparks. */
     sparks: string[];
-    /** CSS filter that turns the orange fire into this one. Glory animates instead (`fire-glory`). */
+    /** CSS filter that turns the orange fire into this one. Glory and Eternal animate instead (`fire-glory`, `fire-eternal`). */
     filter: string;
 }
 
@@ -134,6 +141,66 @@ export const FIRE_TIERS: FireTier[] = [
         sparks: ['#FF5A4E', '#FFE066', '#4EE38A', '#5CC8FF', '#B98CFF', '#FF7AD9'],
         filter: 'saturate(1.3) brightness(1.1)',
     },
+    {
+        id: 'ocean',
+        from: 250,
+        name: 'Ocean Fire',
+        emoji: '🌊',
+        accent: '#4FE0D0',
+        glow: ['#4FE0D0', '#14B8A6', '#0A7F7A'],
+        sparks: ['#B5F5EE', '#4FE0D0', '#14B8A6', '#E6FFFC', '#2DD4BF'],
+        filter: 'hue-rotate(140deg) saturate(1.3) brightness(1.05)',
+    },
+    {
+        id: 'lime',
+        from: 300,
+        name: 'Lime Fire',
+        emoji: '🍋',
+        accent: '#B5F23D',
+        glow: ['#B5F23D', '#84CC16', '#4D7C0F'],
+        sparks: ['#E4FBB0', '#B5F23D', '#84CC16', '#F5FFE0', '#A3E635'],
+        filter: 'hue-rotate(55deg) saturate(1.5) brightness(1.1)',
+    },
+    {
+        id: 'midnight',
+        from: 365,
+        name: 'Midnight Fire',
+        emoji: '🌙',
+        accent: '#8FA6FF',
+        glow: ['#7E9BFF', '#3F5BFF', '#1E2FB5'],
+        sparks: ['#C7D2FF', '#7E9BFF', '#3F5BFF', '#EEF1FF', '#6078FF'],
+        filter: 'hue-rotate(-150deg) saturate(1.6) brightness(0.85)',
+    },
+    {
+        id: 'silver',
+        from: 500,
+        name: 'Silver Fire',
+        emoji: '🤍',
+        accent: '#E8E8EE',
+        glow: ['#F2F2F7', '#C4C4CE', '#8A8A96'],
+        sparks: ['#FFFFFF', '#E8E8EE', '#C4C4CE', '#F7F7FA', '#D9D9E0'],
+        filter: 'hue-rotate(0deg) saturate(0.05) brightness(1.25)',
+    },
+    {
+        id: 'pearl',
+        from: 750,
+        name: 'Pearl Fire',
+        emoji: '🦪',
+        accent: '#F5E6D3',
+        glow: ['#FFF1DE', '#E9CFAE', '#C9A57C'],
+        sparks: ['#FFFFFF', '#F5E6D3', '#E9CFAE', '#FFF8EE', '#F0D9BC'],
+        filter: 'hue-rotate(10deg) saturate(0.3) brightness(1.3)',
+    },
+    {
+        id: 'eternal',
+        from: 1000,
+        name: 'Eternal Fire',
+        emoji: '🌟',
+        accent: '#FFF4B8',
+        glow: ['#FFFFFF', '#FFD86B', '#B98CFF'],
+        sparks: ['#FFFFFF', '#FF5A4E', '#FFE066', '#4EE38A', '#5CC8FF', '#B98CFF', '#FF7AD9'],
+        filter: 'saturate(1.5) brightness(1.3)',
+    },
 ];
 
 /** The fire for a streak of `days`. */
@@ -152,16 +219,23 @@ export const nextFireTier = (days: number): { tier: FireTier; in: number } | nul
 
 export type Milestone = { kind: 'new-fire' | 'ten'; tier: FireTier } | null;
 
-/** What today's number is, as a milestone. Every 10th day is one. */
+/** What today's number is, as a milestone: every 10th day, and every day a new fire starts (365 is one). */
 export const milestoneFor = (days: number | null | undefined): Milestone => {
-    if (!days || days <= 0 || days % 10 !== 0) return null;
+    if (!days || days <= 0) return null;
     const tier = fireTier(days);
-    return { kind: tier.from === days ? 'new-fire' : 'ten', tier };
+    if (tier.from === days) return { kind: 'new-fire', tier };
+    return days % 10 === 0 ? { kind: 'ten', tier } : null;
 };
 
 /** Style for an <img> of the fire in a tier's colour. Glory cycles through every colour. */
 export const fireStyle = (tier: FireTier): { filter?: string; className?: string } =>
-    tier.id === 'glory' ? { className: 'fire-glory' } : tier.filter === 'none' ? {} : { filter: tier.filter };
+    tier.id === 'glory'
+        ? { className: 'fire-glory' }
+        : tier.id === 'eternal'
+          ? { className: 'fire-eternal' }
+          : tier.filter === 'none'
+            ? {}
+            : { filter: tier.filter };
 
 /** "Golden Fire ✨. 10 more days to Ruby Fire." */
 export const fireLine = (days: number): string => {
