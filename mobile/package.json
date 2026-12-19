@@ -32,6 +32,7 @@
     "expo-sharing": "~57.0.27",
     "expo-splash-screen": "~57.0.8",
     "expo-status-bar": "~57.0.1",
+    "expo-updates": "~57.0.29",
     "expo-video": "~57.0.5",
     "expo-web-browser": "~57.0.3",
     "nativewind": "^4.2.6",
@@ -60,7 +61,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "doctor": "npx expo-doctor",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "update": "node scripts/ota.mjs"
   },
   "private": true
 }
