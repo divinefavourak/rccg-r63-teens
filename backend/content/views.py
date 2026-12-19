@@ -79,6 +79,14 @@ def get_age_group_filter(user):
     return Q(target_age_groups=[]) | Q(target_age_groups__contains=age_group)
 
 
+
+def _total_read(user):
+    """Devotionals read: the profile's counter, or the read log without a profile."""
+    try:
+        return user.teen_profile.devotionals_read_count
+    except Exception:
+        return UserReadLog.objects.filter(user=user).count()
+
 class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
     """ViewSet for devotionals."""
     
@@ -276,68 +284,56 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
         """
         Mark a devotional as read for any authenticated user.
         Uses UserReadLog for deduplication (works without a TeenProfile).
-        Also updates TeenProfile streak if the user has one.
-        """
-        devotional = self.get_object()
 
-        streak_days = 0
-        total_read = 0
-        # The streak before this read, so a client can tell what the read
-        # achieved (a new fire, a milestone) rather than guess it from the count.
-        streak_before = None
+        The streak returned is the Progress streak, the one the app shows
+        (with Grace Days and pauses), as it stands today. `streak_before` is
+        the same streak just before this read, so a client can tell what the
+        read achieved (a new fire, a milestone) rather than guess it from the
+        count.
+        """
+        from progress import services as progress_services
+        from progress.models import ActionType
+
+        devotional = self.get_object()
+        user = request.user
 
         # The dedup log, the read counter and the Progress action must commit
         # together: UserReadLog is what makes this idempotent, so if record_action
         # failed after the log committed, the retry would find created=False and
         # the action would be lost forever. One transaction keeps them consistent.
-        from django.db import transaction
         with transaction.atomic():
-            log, created = UserReadLog.objects.get_or_create(
-                user=request.user,
-                devotional=devotional,
-            )
+            # Taken first, so two reads at once are serialized: the second sees
+            # the streak the first left, and both report what they achieved
+            # (9→10, then 10→10) rather than the same 9→10 twice.
+            progress_services.lock_progress(user)
+            log, created = UserReadLog.objects.get_or_create(user=user, devotional=devotional)
+            streak_before = progress_services.live_streak_for(user).current_length
 
             if created:
                 devotional.increment_read_count()
-
-                # Progress spiritual-action stream — the authoritative streak source.
-                from progress import services as progress_services
-                from progress.models import ActionType
                 progress_services.record_action(
-                    request.user, ActionType.DEVOTIONAL_COMPLETED,
+                    user, ActionType.DEVOTIONAL_COMPLETED,
                     source_reference=f'content.devotional:{devotional.id}',
                 )
 
-                # Legacy TeenProfile streak — dual-written until the frontend
-                # reads from /api/progress/ (expand-contract).
+                # Legacy TeenProfile streak, still written for anything that
+                # reads the profile directly. Nothing here reports it any more.
                 try:
-                    profile = request.user.teen_profile
-                    streak_before = profile.streak_days
-                    profile.update_streak(app_today())
-                    streak_days = profile.streak_days
-                    total_read = profile.devotionals_read_count
+                    user.teen_profile.update_streak(app_today())
                 except Exception:
-                    # No TeenProfile — legacy streak not tracked, that's fine
+                    # No TeenProfile: legacy streak not tracked, that's fine.
                     pass
 
-        if not created:
-            # Already read — return current streak if profile exists
-            try:
-                profile = request.user.teen_profile
-                streak_days = profile.streak_days
-                total_read = profile.devotionals_read_count
-                streak_before = streak_days
-            except Exception:
-                pass
-
+            state = progress_services.live_streak_for(user)
         return Response({
             'success': True,
-            'streak_days': streak_days,
-            'total_read': total_read,
+            'streak_days': state.current_length,
+            'longest_streak': state.longest_length,
+            'total_read': _total_read(user),
             'already_read': not created,
             'streak_before': streak_before,
         })
-        
+
     @action(detail=False, methods=['get'], permission_classes=[permissions.IsAuthenticated])
     def my_reads(self, request):
         """Return IDs of devotionals the current user has read/liked + streak info."""
@@ -349,16 +345,12 @@ class DevotionalViewSet(ReviewWorkflowMixin, viewsets.ModelViewSet):
             UserLikeLog.objects.filter(user=request.user)
             .values_list('devotional_id', flat=True)
         )
-        streak_days = 0
-        total_read = len(read_ids)
-        longest_streak = 0
-        try:
-            profile = request.user.teen_profile
-            streak_days = profile.streak_days
-            total_read = profile.devotionals_read_count
-            longest_streak = profile.longest_streak
-        except Exception:
-            pass
+        # The Progress streak, the one the app shows, as it stands today.
+        from progress import services as progress_services
+        state = progress_services.live_streak_for(request.user)
+        streak_days = state.current_length
+        longest_streak = state.longest_length
+        total_read = _total_read(request.user)
 
         return Response({
             'read_ids': [str(i) for i in read_ids],

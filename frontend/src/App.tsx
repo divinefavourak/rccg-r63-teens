@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Outlet } from 'react-router-dom';
 import { Suspense, lazy } from 'react';
 import { Toaster } from 'react-hot-toast';
 import { Analytics } from "@vercel/analytics/react";
@@ -7,13 +7,12 @@ import Loader from './components/Loader';
 import ProtectedRoute from './components/ProtectedRoute';
 import PublicLayout from './components/layout/PublicLayout';
 
-// DashboardLayout and AdminLayout were static imports, which pulled both shells
+// AdminLayout (and the old teen DashboardLayout) were static imports, which pulled both shells
 // — and framer-motion, the Sidebar and its icon set with them — into the entry
 // chunk that every visitor downloads. Someone reading the landing page has no
 // use for the admin shell, so both are now split out behind the Suspense
 // boundary below. PublicLayout stays static: it renders the Navbar and Footer
 // on the first paint of '/', so splitting it would only add a round trip.
-const DashboardLayout = lazy(() => import('./components/layout/DashboardLayout'));
 const AdminLayout = lazy(() => import('./components/AdminLayout'));
 
 // Lazy Load Pages — Public (layout pages, rendered under PublicLayout)
@@ -52,12 +51,9 @@ const Privacy = lazy(() => import('./pages/info/Privacy'));
 const Terms = lazy(() => import('./pages/info/Terms'));
 const Help = lazy(() => import('./pages/info/Help'));
 
-// Teen Dashboard Pages
-const Overview = lazy(() => import('./pages/dashboard/Overview'));
-const Devotionals = lazy(() => import('./pages/content/Devotionals'));
-const Manuals = lazy(() => import('./pages/content/Manuals'));
-const Podcasts = lazy(() => import('./pages/content/Podcasts'));
-const DashboardEvents = lazy(() => import('./pages/dashboard/Events'));
+// The teen's account pages
+const OpenApp = lazy(() => import('./pages/account/OpenApp'));
+const MyTickets = lazy(() => import('./pages/dashboard/Events'));
 const Settings = lazy(() => import('./pages/dashboard/Settings'));
 
 // The Console — the new admin panel. One lazy chunk: shell, permission context
@@ -119,13 +115,18 @@ function App() {
           <Route path="/manuals" element={<ManualList />} />
           <Route path="/media" element={<MediaList />} />
 
-          {/* Teen Dashboard Routes */}
-          <Route path="/dashboard" element={<DashboardLayout />}>
-            <Route index element={<Overview />} />
-            <Route path="devotionals" element={<Devotionals />} />
-            <Route path="manuals" element={<Manuals />} />
-            <Route path="podcasts" element={<Podcasts />} />
-            <Route path="events" element={<DashboardEvents />} />
+          {/*
+            The teen's own pages. Reading, the Bible, the library and the
+            streak live in the web app now (app.thefaithtribe.live), so the
+            old dashboard pages hand the visitor over to it, signed in. Only
+            tickets and account settings stay here, in the site's design.
+          */}
+          <Route path="/dashboard" element={<ProtectedRoute><Outlet /></ProtectedRoute>}>
+            <Route index element={<OpenApp />} />
+            <Route path="devotionals" element={<OpenApp />} />
+            <Route path="manuals" element={<OpenApp />} />
+            <Route path="podcasts" element={<OpenApp />} />
+            <Route path="events" element={<MyTickets />} />
             <Route path="settings" element={<Settings />} />
           </Route>
 

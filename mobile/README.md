@@ -83,6 +83,34 @@ npx expo export --platform android --output-dir /tmp/export-check --clear
 
 and check what lands in the asset list.
 
+## Updating the app without a new APK
+
+Most changes (screens, text, colours, images, logic) are JavaScript and
+assets. Those go straight to phones that already have the app:
+
+```bash
+npm run update -- "what changed"
+```
+
+That publishes to the `production` channel. Each phone checks when the app
+opens and whenever it comes back to the screen, downloads the update quietly,
+and the next time the app comes back from the background asks "A new version
+is ready. Restart now?" ("Later" leaves it for the next launch, which uses it
+anyway). Nobody reinstalls anything.
+
+It only reaches APKs built with over-the-air updates in them, so the first
+production build after this was added has to be installed once by everyone.
+
+A change to native code still needs a new APK: a new Expo module or React
+Native library in `package.json`, a permission, the icon or splash, or
+`plugins` in `app.json`. For those, bump `"version"` in `app.json` (say
+`1.0.0` to `1.1.0`) and build as below. Updates are tied to that version, so
+one published for 1.1.0 never lands on a 1.0.0 APK it would crash.
+
+To undo a bad update, publish the previous commit again
+(`git checkout <good commit> -- . && npm run update -- "roll back"`), or use
+`npx eas-cli update:republish` on an earlier update.
+
 ## Releasing an Android build
 
 Production builds are made on Expo and then kept in the R2 bucket the backend

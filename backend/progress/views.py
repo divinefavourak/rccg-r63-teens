@@ -39,7 +39,7 @@ class StreakView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        state = services.streak_for(request.user)
+        state = services.live_streak_for(request.user)
         return Response(StreakStateSerializer(state).data)
 
 
@@ -50,7 +50,7 @@ class ProgressSummaryView(APIView):
 
     def get(self, request):
         user = request.user
-        state = services.streak_for(user)
+        state = services.live_streak_for(user)
         counts = services.action_type_counts(user)
         reading = bible_services.reading_stats(user)
 

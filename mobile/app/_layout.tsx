@@ -32,6 +32,7 @@ import { PlayerProvider } from '../src/state/player';
 import { ReaderProvider, useReader } from '../src/state/reader';
 import { restoreQueries, watchQueries } from '../src/api/persist';
 import { installAppStateBridges, queryClient } from '../src/api/queryClient';
+import { useOverTheAirUpdates } from '../src/updates/useOverTheAirUpdates';
 import { startWebApp } from '../src/state/install';
 import { usePushSync } from '../src/state/push';
 import { loadWelcomed } from '../src/state/welcome';
@@ -69,6 +70,9 @@ export default function RootLayout() {
   // React Query's focus and online managers default to DOM APIs that do not
   // exist in React Native. Installed once, for the life of the app.
   useEffect(installAppStateBridges, []);
+
+  // New JavaScript published with `npm run update` arrives without an APK.
+  useOverTheAirUpdates();
 
   // On the web: the service worker that opens the app offline and shows
   // notifications. Nothing in the app itself.

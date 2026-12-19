@@ -4,6 +4,7 @@ Progress figures with Bible reading stats.
 """
 import datetime
 
+from common.dates import user_today
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -28,8 +29,10 @@ class StreakApiTests(APITestCase):
                       (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
 
     def test_streak_reports_current_and_longest(self):
-        services.record_action(self.user, ActionType.CHAPTER_READ, occurred_on=D(2026, 7, 13))
-        services.record_action(self.user, ActionType.CHAPTER_READ, occurred_on=D(2026, 7, 14))
+        # Yesterday and today: a run still going, so the live length is the stored one.
+        today = user_today(self.user)
+        services.record_action(self.user, ActionType.CHAPTER_READ, occurred_on=today - datetime.timedelta(days=1))
+        services.record_action(self.user, ActionType.CHAPTER_READ, occurred_on=today)
         self.client.force_authenticate(self.user)
         response = self.client.get(reverse('progress-streak'))
         self.assertEqual(status.HTTP_200_OK, response.status_code)

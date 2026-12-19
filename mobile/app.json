@@ -8,6 +8,14 @@
     "scheme": "faithtribe",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/bb507760-6903-481d-861f-7c52f7bff030",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "splash": {
       "image": "./assets/splash-disc.png",
       "imageWidth": 90,

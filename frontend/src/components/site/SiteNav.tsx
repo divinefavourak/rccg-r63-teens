@@ -43,10 +43,16 @@ const SiteNav = () => {
   const menuId = useId();
   const { isAuthenticated } = useAuthContext();
 
-  // Someone already signed in has no use for "Log in".
+  // Someone already signed in has no use for "Log in". Their reading and
+  // streak live in the web app (/dashboard hands them over, signed in); their
+  // tickets and settings stay on the site.
   const account = isAuthenticated
-    ? { label: 'Dashboard', to: '/dashboard' }
-    : { label: 'Log in', to: '/login' };
+    ? [
+        { label: 'My tickets', to: '/dashboard/events' },
+        { label: 'Settings', to: '/dashboard/settings' },
+        { label: 'Open the app', to: '/dashboard' },
+      ]
+    : [{ label: 'Log in', to: '/login' }];
 
   useEffect(() => {
     if (!open) return;
@@ -78,9 +84,11 @@ const SiteNav = () => {
               {link.label}
             </Link>
           ))}
-          <Link to={account.to} className={LINK}>
-            {account.label}
-          </Link>
+          {account.map((link) => (
+            <Link key={link.to} to={link.to} className={LINK}>
+              {link.label}
+            </Link>
+          ))}
           <SiteButton to="/#install">Get the app</SiteButton>
         </nav>
 
@@ -116,9 +124,11 @@ const SiteNav = () => {
                 {link.label}
               </Link>
             ))}
-            <Link to={account.to} onClick={close} className={clsx(LINK, 'px-4 py-3')}>
-              {account.label}
-            </Link>
+            {account.map((link) => (
+              <Link key={link.to} to={link.to} onClick={close} className={clsx(LINK, 'px-4 py-3')}>
+                {link.label}
+              </Link>
+            ))}
             <SiteButton to="/#install" onClick={close} className="mt-1 w-full">
               Get the app
             </SiteButton>
