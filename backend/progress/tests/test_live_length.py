@@ -6,7 +6,6 @@ longer be continued, not keep its old length until the teen comes back.
 import datetime
 from unittest import mock
 
-
 from django.test import TestCase
 
 from progress import services
