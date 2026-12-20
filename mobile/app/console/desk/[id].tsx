@@ -74,9 +74,11 @@ export default function DeskEventScreen() {
   const [show, setShow] = useState<DeskFilter>('awaiting');
   const [search, setSearch] = useState('');
   const query = useDebounced(search, 350);
+  // One province at a time ('' for all), by the code the server filters on.
+  const [province, setProvince] = useState('');
 
   const event = useDeskEvent(id);
-  const people = useDeskPeople(id, show, query);
+  const people = useDeskPeople(id, show, query, province);
   const decide = useDecideApplication();
 
   const [declining, setDeclining] = useState<DeskRegistration | null>(null);
@@ -166,6 +168,13 @@ export default function DeskEventScreen() {
 
   const data = event.data;
   const list = people.data ?? [];
+  // The province chips, by the code the list filters on ("Not given" is 'none').
+  const provinces = data.by_province.map((row) => ({
+    value: row.province || 'none',
+    label: `${row.name} · ${row.count}`,
+    name: row.name,
+  }));
+  const picked = provinces.find((row) => row.value === province);
   const canDecide = tools.decide && data.can_approve;
 
   return (
@@ -223,6 +232,14 @@ export default function DeskEventScreen() {
         <SectionTitle>People</SectionTitle>
         <SearchField label="Search by name, phone, parish or ticket" value={search} onChange={setSearch} />
         <ChipRow options={FILTERS} value={show} onChange={setShow} />
+        {/* Only for someone who sees more than one province: a coordinator sees their own. */}
+        {provinces.length > 1 && (
+          <ChipRow
+            options={[{ value: '', label: 'All provinces' }, ...provinces]}
+            value={province}
+            onChange={setProvince}
+          />
+        )}
 
         {failed && !paying && !declining && (
           <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
@@ -249,8 +266,12 @@ export default function DeskEventScreen() {
               query
                 ? `Nobody here matches “${query.trim()}”.`
                 : show === 'awaiting'
-                  ? 'No applications are waiting. You are all caught up.'
-                  : 'Nobody here yet.'
+                  ? picked
+                    ? `No applications from ${picked.name} are waiting.`
+                    : 'No applications are waiting. You are all caught up.'
+                  : picked
+                    ? `Nobody from ${picked.name} here.`
+                    : 'Nobody here yet.'
             }
           />
         ) : (

@@ -931,6 +931,40 @@ class DeskTests(ApplicationTestCase):
         self.assertEqual(ids(show='confirmed'), {str(self.mine.id)})
         self.assertEqual(ids(search='stranger'), {str(self.theirs.id)})
 
+    def test_one_province_at_a_time(self):
+        self.client.force_authenticate(user=self.desk)
+
+        def ids(**params):
+            response = self.client.get(
+                f'{DESK}/registrations/', {'event': self.event.id, **params})
+            rows = response.data['results'] if isinstance(response.data, dict) else response.data
+            return {row['id'] for row in rows}
+
+        self.assertEqual(ids(province='lagos_province_9'), {str(self.mine.id)})
+        self.assertEqual(ids(province='lagos_province_28'), {str(self.theirs.id)})
+        self.assertEqual(ids(province='guest'), {str(self.visitor.id)})
+        # Combines with the other filters.
+        self.assertEqual(ids(province='lagos_province_28', show='awaiting'), {str(self.theirs.id)})
+        self.assertEqual(ids(province='lagos_province_28', search='nobody'), set())
+        # "Not given": an older registration with no province.
+        EventRegistration.objects.filter(pk=self.theirs.pk).update(attendee_province='')
+        self.assertEqual(ids(province='none'), {str(self.theirs.id)})
+
+    def test_a_coordinator_cannot_reach_another_province_through_the_filter(self):
+        self.client.force_authenticate(user=self.coordinator)
+        response = self.client.get(
+            f'{DESK}/registrations/', {'event': self.event.id, 'province': 'lagos_province_28'})
+        rows = response.data['results'] if isinstance(response.data, dict) else response.data
+        self.assertEqual(rows, [])
+
+    def test_export_one_province(self):
+        self.client.force_authenticate(user=self.desk)
+        response = self.client.get(
+            f'{DESK}/registrations/export/', {'event': self.event.id, 'province': 'guest'})
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode('utf-8-sig')
+        self.assertEqual(len(body.strip().splitlines()), 2)  # the heading and the guest
+
     def test_a_teen_has_no_desk(self):
         self.client.force_authenticate(user=self.teen)
         self.assertEqual(self.client.get(f'{DESK}/events/').status_code, 403)

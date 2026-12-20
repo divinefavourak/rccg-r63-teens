@@ -146,8 +146,13 @@ def filtered(request):
     elif show == 'checked_in':
         queryset = queryset.filter(status__in=EventRegistration.ARRIVED)
 
+    # One province at a time, by the code `by_province` gives (`guest` for
+    # guests). `none` is the "Not given" row: older registrations without one.
+    # Applied after `desk_queryset`, so a coordinator still sees only their own.
     province = params.get('province')
-    if province:
+    if province == 'none':
+        queryset = queryset.filter(Q(attendee_province='') | Q(attendee_province__isnull=True))
+    elif province:
         queryset = queryset.filter(attendee_province=province)
     gender = params.get('gender')
     if gender in ('male', 'female'):
