@@ -273,7 +273,12 @@ export const Registrations = () => {
 
   // Rows from the event chosen before stay on screen while the new one loads:
   // never show them, or let anyone act on them, under the new event's name.
-  const stale = people.items.some((p) => p.event !== eventId);
+  // The same for a new province, tab or search: the old rows are kept only
+  // while the next page of the same list loads.
+  const filters = JSON.stringify([eventId, show, query, province]);
+  const shown = useRef(filters);
+  if (!people.isPlaceholderData && !people.isLoading) shown.current = filters;
+  const stale = people.items.some((p) => p.event !== eventId) || shown.current !== filters;
   const rows = stale ? [] : people.items;
   const modalOpen = Boolean(paying || declining);
 
@@ -285,9 +290,9 @@ export const Registrations = () => {
     code: row.province || 'none',
   }));
   provinces.forEach((row) => names.current.set(row.code, row.name));
-  // A picked province whose last place was just declined or cancelled drops
-  // out of `by_province`. Keep it as a pill (with nobody left) so the filter
-  // stays visible and can be cleared.
+  // Every province with anyone in it has a row, even with nobody coming. If a
+  // picked one is missing all the same (its last registration was removed),
+  // keep it as a pill at 0 so the filter stays visible and can be cleared.
   if (province && !provinces.some((row) => row.code === province)) {
     provinces.push({
       province,

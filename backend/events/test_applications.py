@@ -976,6 +976,20 @@ class DeskTests(ApplicationTestCase):
         self.assertEqual(names, {'lagos_province_9': 1, 'lagos_province_28': 1, 'guest': 1})
         self.assertTrue(response.data['can_approve'])
 
+    def test_a_province_with_nobody_coming_can_still_be_picked(self):
+        # Everyone from province 28 was cancelled: it still has a row, with 0,
+        # so the desk can pick it and see them under Declined or Everyone.
+        EventRegistration.objects.filter(pk=self.theirs.pk).update(
+            status=EventRegistration.Status.CANCELLED)
+        self.client.force_authenticate(user=self.desk)
+        response = self.client.get(f'{DESK}/events/{self.event.id}/')
+        rows = {row['province']: (row['count'], row['awaiting'])
+                for row in response.data['by_province']}
+        self.assertEqual(rows['lagos_province_28'], (0, 0))
+        self.assertEqual(rows['lagos_province_9'][0], 1)
+        # The ones with people coming come first.
+        self.assertEqual(response.data['by_province'][-1]['province'], 'lagos_province_28')
+
     def test_export(self):
         self.client.force_authenticate(user=self.desk)
         response = self.client.get(f'{DESK}/registrations/export/', {'event': self.event.id})

@@ -177,14 +177,17 @@ export default function DeskEventScreen() {
     name: row.name,
   }));
   provinces.forEach((row) => names.current.set(row.value, row.name));
-  // A picked province whose last place was just declined or cancelled drops
-  // out of `by_province`: keep its chip (with nobody left) so the filter stays
-  // visible and can be cleared.
+  // Every province with anyone in it has a row, even with nobody coming. If a
+  // picked one is missing all the same (its last registration was removed),
+  // keep its chip at 0 so the filter stays visible and can be cleared.
   if (province && !provinces.some((row) => row.value === province)) {
     const name = names.current.get(province) ?? province;
     provinces.push({ value: province, label: `${name} · 0`, name });
   }
   const picked = provinces.find((row) => row.value === province);
+  // The list of where they come from counts places held; a province whose
+  // people were all declined is left out of it, though its chip stays.
+  const coming = data.by_province.filter((row) => row.count > 0);
   const canDecide = tools.decide && data.can_approve;
 
   return (
@@ -213,11 +216,11 @@ export default function DeskEventScreen() {
         {/* Places left is an event-wide figure: only for those who see everyone. */}
         <Totals totals={data.totals} capacity={data.whole_event ? data.max_attendees : null} />
 
-        {data.by_province.length > 0 && (
+        {coming.length > 0 && (
           <>
             <SectionTitle>Where they come from</SectionTitle>
             <View className="w-full rounded-2xl bg-surf-raised px-4 py-1" style={ELEVATION.card}>
-              {data.by_province.map((row, i) => (
+              {coming.map((row, i) => (
                 <View
                   key={row.province || i}
                   className={`flex-row items-center gap-3 py-3 ${i ? 'border-t border-line' : ''}`}
