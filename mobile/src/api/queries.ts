@@ -110,8 +110,8 @@ export const keys = {
   checkInToday: ['console', 'check-in', 'today'] as const,
   deskEvents: ['console', 'desk', 'events'] as const,
   deskEvent: (id: string) => ['console', 'desk', 'event', id] as const,
-  deskPeople: (event: string, show: string, search: string) =>
-    ['console', 'desk', 'people', event, show, search] as const,
+  deskPeople: (event: string, show: string, search: string, province: string) =>
+    ['console', 'desk', 'people', event, show, search, province] as const,
   checkInSearch: (event: string, text: string) =>
     ['console', 'check-in', 'search', event, text] as const,
 };
@@ -1000,13 +1000,24 @@ export function useDeskEvent(id: string | undefined) {
 }
 
 /** The people for one event. A camp is a few hundred: fetched whole, ten pages at most. */
-export function useDeskPeople(event: string | undefined, show: DeskFilter, search: string) {
+/**
+ * The desk's people for an event. `province` narrows to one province: its
+ * code from `by_province` ('guest' for guests, 'none' for "Not given"), or ''
+ * for every province.
+ */
+export function useDeskPeople(
+  event: string | undefined,
+  show: DeskFilter,
+  search: string,
+  province = '',
+) {
   return useQuery({
-    queryKey: keys.deskPeople(event ?? '', show, search),
+    queryKey: keys.deskPeople(event ?? '', show, search, province),
     queryFn: () => {
       const params = new URLSearchParams({ event: event ?? '' });
       if (show) params.set('show', show);
       if (search.trim()) params.set('search', search.trim());
+      if (province) params.set('province', province);
       // 200 a page (the server's most), and every page: a camp can be large,
       // and a list that stops part way looks complete when it is not.
       params.set('page_size', '200');

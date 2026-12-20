@@ -8,10 +8,11 @@
  * spreadsheet download.
  *
  * Who sees whom is the server's: the department sees the region, a province
- * coordinator their own people. Who may confirm each row comes back on the row
+ * coordinator their own people. Someone who sees more than one province can
+ * narrow the list (and the spreadsheet) to one at a time. Who may confirm each row comes back on the row
  * (`can_decide`), so this screen never works it out.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Download, X } from 'lucide-react';
 import api from '../../api/axios';
@@ -162,13 +163,29 @@ export const Registrations = () => {
   const [show, setShow] = useState<Show>('awaiting');
   const [search, setSearch] = useState('');
   const query = useDebounced(search.trim());
+  // One province at a time: its code from `by_province` ('guest' for guests,
+  // 'none' for "Not given"), or '' for every province.
+  const [province, setProvince] = useState('');
+  useEffect(() => setProvince(''), [eventId]);
+  // Each province's name as last seen, for a picked one that has emptied.
+  const names = useRef(new Map<string, string>());
   const [page, setPage] = useState(1);
-  useEffect(() => setPage(1), [eventId, show, query]);
+  useEffect(() => setPage(1), [eventId, show, query, province]);
 
   const params = useMemo(
-    () => ({ event: eventId, show: show || undefined, search: query || undefined, page }),
-    [eventId, show, query, page],
+    () => ({
+      event: eventId,
+      show: show || undefined,
+      search: query || undefined,
+      province: province || undefined,
+      page,
+    }),
+    [eventId, show, query, province, page],
   );
+  // The list as it is now, for a decision that finishes after the desk has
+  // moved on to another province, tab, search or page.
+  const current = useRef(params);
+  current.current = params;
   const people = useConsolePage<Person>('/events/desk/registrations/', {
     enabled: Boolean(eventId),
     params,
@@ -221,7 +238,9 @@ export const Registrations = () => {
           .get('/events/desk/registrations/', { params })
           .then(() => 200)
           .catch((e: { response?: { status?: number } }) => e.response?.status ?? 0);
-        if (status === 404) {
+        // Only if the desk is still on that list: stepping back on the list
+        // it has since moved to would skip, or ask for, the wrong page.
+        if (status === 404 && current.current === params) {
           setPage(page - 1);
           refresh();
           return;
@@ -241,10 +260,15 @@ export const Registrations = () => {
     setFailure(null);
     try {
       const { data } = await api.get('/events/desk/registrations/export/', {
-        params: { event: eventId, show: show || undefined, search: query || undefined },
+        params: {
+          event: eventId,
+          show: show || undefined,
+          search: query || undefined,
+          province: province || undefined,
+        },
         responseType: 'blob',
       });
-      const title = detail.data?.title ?? 'event';
+      const title = [detail.data?.title ?? 'event', picked?.name].filter(Boolean).join(' ');
       save(data as Blob, `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-registrations.csv`);
     } catch {
       setFailure("We couldn't make the spreadsheet. Try again.");
@@ -255,11 +279,43 @@ export const Registrations = () => {
 
   // Rows from the event chosen before stay on screen while the new one loads:
   // never show them, or let anyone act on them, under the new event's name.
-  const stale = people.items.some((p) => p.event !== eventId);
+  // The same for a new province, tab or search: the old rows are kept only
+  // while the next page of the same list loads.
+  const filters = JSON.stringify([eventId, show, query, province]);
+  const shown = useRef(filters);
+  // Only once the new list has arrived: a failed request has no rows of its
+  // own, and a retry would bring the old ones back.
+  if (!people.isPlaceholderData && !people.isLoading && !people.error) shown.current = filters;
+  const stale = people.items.some((p) => p.event !== eventId) || shown.current !== filters;
   const rows = stale ? [] : people.items;
   const modalOpen = Boolean(paying || declining);
 
   const t = detail.data?.totals;
+
+  // The province rows, each with the code the list filters by.
+  const provinces = (detail.data?.by_province ?? []).map((row) => ({
+    ...row,
+    code: row.province || 'none',
+  }));
+  provinces.forEach((row) => names.current.set(row.code, row.name));
+  // Every province with anyone in it has a row, even with nobody coming. If a
+  // picked one is missing all the same (its last registration was removed),
+  // keep it as a pill at 0 so the filter stays visible and can be cleared.
+  if (province && !provinces.some((row) => row.code === province)) {
+    provinces.push({
+      province,
+      code: province,
+      name: names.current.get(province) ?? province,
+      count: 0,
+      awaiting: 0,
+    });
+  }
+  const picked = provinces.find((row) => row.code === province);
+  // The tabs' counts are the whole event's; with one province picked, only the
+  // two that province's row gives are shown, so no count says the wrong thing.
+  const count = (key: 'awaiting' | 'coming', whole?: number) =>
+    picked ? (key === 'awaiting' ? picked.awaiting : picked.count) : whole;
+  const counted = (whole?: number) => (picked ? undefined : whole);
   const canApprove = Boolean(detail.data?.can_approve);
   const canCheckIn = Boolean(detail.data?.can_check_in);
 
@@ -335,20 +391,45 @@ export const Registrations = () => {
             />
           </div>
 
-          {!!detail.data?.by_province.length && (
+          {provinces.length > 1 || province ? (
             <Card className="mb-4">
               <CardHeader>
                 <span className="text-[14px] font-semibold text-console-text">Where they come from</span>
+                <span className="text-[13px] text-console-muted">
+                  Pick a province to see only its people, and download only them.
+                </span>
               </CardHeader>
-              <div className="flex flex-wrap gap-2 p-4">
-                {detail.data.by_province.map((row) => (
-                  <Badge key={row.province} tone={row.awaiting ? 'caution' : 'neutral'}>
-                    {row.name}: {row.count}
-                    {row.awaiting ? ` (${row.awaiting} to confirm)` : ''}
-                  </Badge>
-                ))}
+              <div className="px-4 pt-4">
+                <Tabs<string>
+                  active={province}
+                  onChange={setProvince}
+                  tabs={[
+                    { id: '', label: 'All provinces', count: t?.holding_a_place },
+                    ...provinces.map((row) => ({
+                      id: row.code,
+                      label: row.awaiting ? `${row.name} · ${row.awaiting} to confirm` : row.name,
+                      count: row.count,
+                    })),
+                  ]}
+                />
               </div>
             </Card>
+          ) : (
+            provinces.length === 1 && (
+              <Card className="mb-4">
+                <CardHeader>
+                  <span className="text-[14px] font-semibold text-console-text">Where they come from</span>
+                </CardHeader>
+                <div className="flex flex-wrap gap-2 p-4">
+                  {provinces.map((row) => (
+                    <Badge key={row.code} tone={row.awaiting ? 'caution' : 'neutral'}>
+                      {row.name}: {row.count}
+                      {row.awaiting ? ` (${row.awaiting} to confirm)` : ''}
+                    </Badge>
+                  ))}
+                </div>
+              </Card>
+            )
           )}
 
           {eventId && <TribesPanel key={eventId} eventId={eventId} onGiven={() => people.reload()} />}
@@ -364,14 +445,14 @@ export const Registrations = () => {
               active={show}
               onChange={setShow}
               tabs={[
-                { id: 'awaiting', label: 'To confirm', count: t?.awaiting },
-                { id: 'coming', label: 'Coming', count: t?.holding_a_place },
-                { id: 'confirmed', label: 'Confirmed', count: t?.confirmed },
+                { id: 'awaiting', label: 'To confirm', count: count('awaiting', t?.awaiting) },
+                { id: 'coming', label: 'Coming', count: count('coming', t?.holding_a_place) },
+                { id: 'confirmed', label: 'Confirmed', count: counted(t?.confirmed) },
                 { id: 'owing', label: 'Not paid' },
-                { id: 'checked_in', label: 'Checked in', count: t?.checked_in },
-                { id: 'guests', label: 'Guests', count: t?.guests },
-                { id: 'declined', label: 'Declined', count: t?.declined },
-                { id: '', label: 'Everyone', count: t?.total },
+                { id: 'checked_in', label: 'Checked in', count: counted(t?.checked_in) },
+                { id: 'guests', label: 'Guests', count: counted(t?.guests) },
+                { id: 'declined', label: 'Declined', count: counted(t?.declined) },
+                { id: '', label: 'Everyone', count: counted(t?.total) },
               ]}
             />
             <SearchField
@@ -393,8 +474,12 @@ export const Registrations = () => {
                   query
                     ? `Nobody here matches “${query}”.`
                     : show === 'awaiting'
-                      ? 'No applications are waiting. You are all caught up.'
-                      : 'Nobody here yet.'
+                      ? picked
+                        ? `No applications from ${picked.name} are waiting.`
+                        : 'No applications are waiting. You are all caught up.'
+                      : picked
+                        ? `Nobody from ${picked.name} here.`
+                        : 'Nobody here yet.'
                 }
               />
             ) : (

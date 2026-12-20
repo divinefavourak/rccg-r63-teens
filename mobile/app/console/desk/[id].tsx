@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -74,9 +74,13 @@ export default function DeskEventScreen() {
   const [show, setShow] = useState<DeskFilter>('awaiting');
   const [search, setSearch] = useState('');
   const query = useDebounced(search, 350);
+  // One province at a time ('' for all), by the code the server filters on.
+  const [province, setProvince] = useState('');
+  // Each province's name as last seen, for a picked one that has emptied.
+  const names = useRef(new Map<string, string>());
 
   const event = useDeskEvent(id);
-  const people = useDeskPeople(id, show, query);
+  const people = useDeskPeople(id, show, query, province);
   const decide = useDecideApplication();
 
   const [declining, setDeclining] = useState<DeskRegistration | null>(null);
@@ -166,6 +170,24 @@ export default function DeskEventScreen() {
 
   const data = event.data;
   const list = people.data ?? [];
+  // The province chips, by the code the list filters on ("Not given" is 'none').
+  const provinces = data.by_province.map((row) => ({
+    value: row.province || 'none',
+    label: `${row.name} · ${row.count}`,
+    name: row.name,
+  }));
+  provinces.forEach((row) => names.current.set(row.value, row.name));
+  // Every province with anyone in it has a row, even with nobody coming. If a
+  // picked one is missing all the same (its last registration was removed),
+  // keep its chip at 0 so the filter stays visible and can be cleared.
+  if (province && !provinces.some((row) => row.value === province)) {
+    const name = names.current.get(province) ?? province;
+    provinces.push({ value: province, label: `${name} · 0`, name });
+  }
+  const picked = provinces.find((row) => row.value === province);
+  // The list of where they come from counts places held; a province whose
+  // people were all declined is left out of it, though its chip stays.
+  const coming = data.by_province.filter((row) => row.count > 0);
   const canDecide = tools.decide && data.can_approve;
 
   return (
@@ -194,11 +216,11 @@ export default function DeskEventScreen() {
         {/* Places left is an event-wide figure: only for those who see everyone. */}
         <Totals totals={data.totals} capacity={data.whole_event ? data.max_attendees : null} />
 
-        {data.by_province.length > 0 && (
+        {coming.length > 0 && (
           <>
             <SectionTitle>Where they come from</SectionTitle>
             <View className="w-full rounded-2xl bg-surf-raised px-4 py-1" style={ELEVATION.card}>
-              {data.by_province.map((row, i) => (
+              {coming.map((row, i) => (
                 <View
                   key={row.province || i}
                   className={`flex-row items-center gap-3 py-3 ${i ? 'border-t border-line' : ''}`}
@@ -223,6 +245,15 @@ export default function DeskEventScreen() {
         <SectionTitle>People</SectionTitle>
         <SearchField label="Search by name, phone, parish or ticket" value={search} onChange={setSearch} />
         <ChipRow options={FILTERS} value={show} onChange={setShow} />
+        {/* Only for someone who sees more than one province (a coordinator sees
+            their own), and always while one is picked, so it can be cleared. */}
+        {(provinces.length > 1 || !!province) && (
+          <ChipRow
+            options={[{ value: '', label: 'All provinces' }, ...provinces]}
+            value={province}
+            onChange={setProvince}
+          />
+        )}
 
         {failed && !paying && !declining && (
           <Text accessibilityLiveRegion="polite" className="font-ui-md text-[14px] leading-5 text-feedback-error">
@@ -249,8 +280,12 @@ export default function DeskEventScreen() {
               query
                 ? `Nobody here matches “${query.trim()}”.`
                 : show === 'awaiting'
-                  ? 'No applications are waiting. You are all caught up.'
-                  : 'Nobody here yet.'
+                  ? picked
+                    ? `No applications from ${picked.name} are waiting.`
+                    : 'No applications are waiting. You are all caught up.'
+                  : picked
+                    ? `Nobody from ${picked.name} here.`
+                    : 'Nobody here yet.'
             }
           />
         ) : (

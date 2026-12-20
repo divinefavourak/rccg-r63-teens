@@ -133,6 +133,8 @@ export function useConsolePage<T>(path: string, options: Options = {}) {
     isLoading: enabled && query.isPending,
     /** True while a different page or search is on its way. */
     isFetching: query.isFetching,
+    /** True while the rows shown are the previous query's, kept on screen. */
+    isPlaceholderData: query.isPlaceholderData,
     error: query.isError ? errorMessage : null,
     reload,
   };

@@ -236,14 +236,17 @@ def by_province(queryset):
 
     The province is the one the attendee gave, which every registration has,
     rather than the node, which older ones lack.
+
+    Every province with anyone in it has a row, so the desk can pick it: one
+    whose people were all declined or cancelled is there with a count of 0.
     """
     labels = dict(EventRegistration.PROVINCE_CHOICES)
+    holds = Q(status__in=EventRegistration.HOLDS_A_PLACE)
     rows = (
-        queryset.filter(status__in=EventRegistration.HOLDS_A_PLACE)
-        .values('attendee_province')
-        .annotate(count=Count('id'), awaiting=Count(
-            'id', filter=Q(approval_status=Approval.AWAITING)))
-        .order_by('-count')
+        queryset.values('attendee_province')
+        .annotate(count=Count('id', filter=holds), awaiting=Count(
+            'id', filter=holds & Q(approval_status=Approval.AWAITING)))
+        .order_by('-count', 'attendee_province')
     )
     return [
         {
