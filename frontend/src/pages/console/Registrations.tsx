@@ -12,7 +12,7 @@
  * narrow the list (and the spreadsheet) to one at a time. Who may confirm each row comes back on the row
  * (`can_decide`), so this screen never works it out.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Download, X } from 'lucide-react';
 import api from '../../api/axios';
@@ -167,6 +167,8 @@ export const Registrations = () => {
   // 'none' for "Not given"), or '' for every province.
   const [province, setProvince] = useState('');
   useEffect(() => setProvince(''), [eventId]);
+  // Each province's name as last seen, for a picked one that has emptied.
+  const names = useRef(new Map<string, string>());
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [eventId, show, query, province]);
 
@@ -282,6 +284,19 @@ export const Registrations = () => {
     ...row,
     code: row.province || 'none',
   }));
+  provinces.forEach((row) => names.current.set(row.code, row.name));
+  // A picked province whose last place was just declined or cancelled drops
+  // out of `by_province`. Keep it as a pill (with nobody left) so the filter
+  // stays visible and can be cleared.
+  if (province && !provinces.some((row) => row.code === province)) {
+    provinces.push({
+      province,
+      code: province,
+      name: names.current.get(province) ?? province,
+      count: 0,
+      awaiting: 0,
+    });
+  }
   const picked = provinces.find((row) => row.code === province);
   // The tabs' counts are the whole event's; with one province picked, only the
   // two that province's row gives are shown, so no count says the wrong thing.
@@ -363,7 +378,7 @@ export const Registrations = () => {
             />
           </div>
 
-          {provinces.length > 1 ? (
+          {provinces.length > 1 || province ? (
             <Card className="mb-4">
               <CardHeader>
                 <span className="text-[14px] font-semibold text-console-text">Where they come from</span>

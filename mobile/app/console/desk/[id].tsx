@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -76,6 +76,8 @@ export default function DeskEventScreen() {
   const query = useDebounced(search, 350);
   // One province at a time ('' for all), by the code the server filters on.
   const [province, setProvince] = useState('');
+  // Each province's name as last seen, for a picked one that has emptied.
+  const names = useRef(new Map<string, string>());
 
   const event = useDeskEvent(id);
   const people = useDeskPeople(id, show, query, province);
@@ -174,6 +176,14 @@ export default function DeskEventScreen() {
     label: `${row.name} · ${row.count}`,
     name: row.name,
   }));
+  provinces.forEach((row) => names.current.set(row.value, row.name));
+  // A picked province whose last place was just declined or cancelled drops
+  // out of `by_province`: keep its chip (with nobody left) so the filter stays
+  // visible and can be cleared.
+  if (province && !provinces.some((row) => row.value === province)) {
+    const name = names.current.get(province) ?? province;
+    provinces.push({ value: province, label: `${name} · 0`, name });
+  }
   const picked = provinces.find((row) => row.value === province);
   const canDecide = tools.decide && data.can_approve;
 
@@ -232,8 +242,9 @@ export default function DeskEventScreen() {
         <SectionTitle>People</SectionTitle>
         <SearchField label="Search by name, phone, parish or ticket" value={search} onChange={setSearch} />
         <ChipRow options={FILTERS} value={show} onChange={setShow} />
-        {/* Only for someone who sees more than one province: a coordinator sees their own. */}
-        {provinces.length > 1 && (
+        {/* Only for someone who sees more than one province (a coordinator sees
+            their own), and always while one is picked, so it can be cleared. */}
+        {(provinces.length > 1 || !!province) && (
           <ChipRow
             options={[{ value: '', label: 'All provinces' }, ...provinces]}
             value={province}
