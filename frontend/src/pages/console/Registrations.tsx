@@ -182,6 +182,10 @@ export const Registrations = () => {
     }),
     [eventId, show, query, province, page],
   );
+  // The list as it is now, for a decision that finishes after the desk has
+  // moved on to another province, tab, search or page.
+  const current = useRef(params);
+  current.current = params;
   const people = useConsolePage<Person>('/events/desk/registrations/', {
     enabled: Boolean(eventId),
     params,
@@ -234,7 +238,9 @@ export const Registrations = () => {
           .get('/events/desk/registrations/', { params })
           .then(() => 200)
           .catch((e: { response?: { status?: number } }) => e.response?.status ?? 0);
-        if (status === 404) {
+        // Only if the desk is still on that list: stepping back on the list
+        // it has since moved to would skip, or ask for, the wrong page.
+        if (status === 404 && current.current === params) {
           setPage(page - 1);
           refresh();
           return;
@@ -277,7 +283,9 @@ export const Registrations = () => {
   // while the next page of the same list loads.
   const filters = JSON.stringify([eventId, show, query, province]);
   const shown = useRef(filters);
-  if (!people.isPlaceholderData && !people.isLoading) shown.current = filters;
+  // Only once the new list has arrived: a failed request has no rows of its
+  // own, and a retry would bring the old ones back.
+  if (!people.isPlaceholderData && !people.isLoading && !people.error) shown.current = filters;
   const stale = people.items.some((p) => p.event !== eventId) || shown.current !== filters;
   const rows = stale ? [] : people.items;
   const modalOpen = Boolean(paying || declining);
