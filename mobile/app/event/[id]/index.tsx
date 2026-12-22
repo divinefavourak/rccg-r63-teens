@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '../../../src/api/client';
 import { useEvent, useMyRegistrations } from '../../../src/api/queries';
+import { EventLiveBlock } from '../../../src/components/EventLive';
 import { EventPhoto } from '../../../src/components/EventPieces';
 import { Icon } from '../../../src/components/Icon';
 import { Markdown } from '../../../src/components/Markdown';
@@ -14,6 +15,7 @@ import {
   closedLabel,
   isClosed,
   isLive,
+  isPast,
   priceLabel,
   shareMessage,
   startOf,
@@ -118,6 +120,7 @@ export default function EventDetailScreen() {
   const places = event.max_attendees;
   const bring = (event.what_to_bring ?? []).filter(Boolean);
   const about = event.description || event.short_description;
+  const started = startOf(event).getTime() <= Date.now() && !isPast(event);
 
   return (
     <View className="flex-1 bg-surf-base">
@@ -150,6 +153,9 @@ export default function EventDetailScreen() {
             onSignUp={() => router.push('/sign-up')}
           />
         )}
+
+        {/* Once the event is on, what is happening comes before what it is. */}
+        {started && <EventLiveBlock eventId={event.id} />}
 
         <Press
           onPress={() => setPhotoOpen(true)}
@@ -220,6 +226,8 @@ export default function EventDetailScreen() {
         )}
 
         {!!about && <Markdown source={about} />}
+
+        {!started && <EventLiveBlock eventId={event.id} />}
 
         {bring.length > 0 && (
           <PopCard colour="violet" className="w-full gap-1">

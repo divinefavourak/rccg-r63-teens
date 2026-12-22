@@ -764,6 +764,88 @@ class Tribe(UUIDMixin, TimestampMixin):
         return on_light(self.colour)
 
 
+class EventSession(UUIDMixin, TimestampMixin):
+    """
+    One thing on an event's timetable: "Bible Study 1, Friday 9am, Main hall"
+    (`events.programme`). A Bible study carries its outlines with it.
+
+    `Event.schedule`, the older JSON list, is left to the website, which draws
+    whatever was typed there; it has no real times, so nothing can be "on now".
+    """
+
+    class Section(models.TextChoices):
+        # The two Bible studies a camp runs. Children takes in the pre-teens.
+        CHILDREN = 'children', 'Children (up to 12)'
+        TEENS = 'teens', 'Teens (13 and over)'
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='sessions')
+    title = models.CharField(max_length=120)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    venue = models.CharField(max_length=120, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    # Whose it is. Blank is everyone's.
+    section = models.CharField(max_length=20, choices=Section.choices, blank=True)
+
+    class Meta:
+        ordering = ['starts_at', 'created_at']
+        indexes = [models.Index(fields=['event', 'starts_at'], name='evsession_event_start_idx')]
+
+    def __str__(self):
+        return f'{self.title} ({self.event})'
+
+
+class SessionOutline(UUIDMixin, TimestampMixin):
+    """
+    The Bible study outline of a session, for one section of the camp.
+
+    `teacher_notes` is the teacher's edition. It must only ever leave the
+    server through `programme.outline_payload`, which decides who gets it.
+    """
+
+    session = models.ForeignKey(EventSession, on_delete=models.CASCADE, related_name='outlines')
+    section = models.CharField(max_length=20, choices=EventSession.Section.choices)
+    title = models.CharField(max_length=200)
+    passages = models.CharField(max_length=300, blank=True)  # "John 15:1-8; Psalm 1"
+    memory_verse = models.TextField(blank=True)
+    # The small Markdown event descriptions are written in.
+    body = models.TextField(blank=True)
+    questions = models.TextField(blank=True)
+    teacher_notes = models.TextField(blank=True)
+    is_published = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='+')
+
+    class Meta:
+        ordering = ['section']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['session', 'section'], name='one_outline_per_section'),
+        ]
+
+    def __str__(self):
+        return f'{self.title} ({self.section})'
+
+
+class EventUpdate(UUIDMixin, TimestampMixin):
+    """What the organisers tell everyone at the event: "Lunch has moved to 2pm"."""
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name='updates')
+    title = models.CharField(max_length=100)
+    body = models.TextField(max_length=1000, blank=True)
+    posted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='+')
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['event', '-created_at'], name='evupdate_event_created_idx')]
+
+    def __str__(self):
+        return f'{self.title} ({self.event})'
+
+
 class BulkUpload(UUIDMixin, TimestampMixin):
     """Model for tracking bulk registration uploads."""
 

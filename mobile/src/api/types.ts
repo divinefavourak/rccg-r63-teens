@@ -279,6 +279,52 @@ export interface EventDetail extends EventListItem {
   payment_instructions?: string;
 }
 
+// ─── During an event (events/programme.py) ─────────────────────────────────
+
+export type CampSection = 'children' | 'teens';
+
+export interface LiveOutline {
+  id: string;
+  section: CampSection;
+  title: string;
+  passages: string;
+  memory_verse: string;
+  /** This and the two below: the small Markdown of `data/markdown.ts`. */
+  body: string;
+  questions: string;
+  /** The teacher's edition. The server leaves it out for everyone else. */
+  teacher_notes?: string;
+  updated_at: string;
+}
+
+export interface LiveSession {
+  id: string;
+  title: string;
+  starts_at: string;
+  ends_at: string | null;
+  venue: string;
+  note: string;
+  /** Whose it is; blank is everyone's. */
+  section: CampSection | '';
+  /** Only those this person may read. */
+  outlines: LiveOutline[];
+}
+
+export interface LiveUpdate {
+  id: string;
+  title: string;
+  body: string;
+  created_at: string;
+}
+
+export interface EventLive {
+  event: string;
+  is_registered: boolean;
+  can_teach: boolean;
+  sessions: LiveSession[];
+  updates: LiveUpdate[];
+}
+
 // ─── Notifications (notifications/serializers.py) ──────────────────────────
 
 export interface AppNotification {

@@ -3,7 +3,7 @@ URL routing for the events app.
 """
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from . import checkin_views, desk_views, share_views, views
+from . import checkin_views, desk_views, programme_views, share_views, views
 
 router = DefaultRouter()
 router.register(r'events', views.EventViewSet, basename='event')
@@ -39,6 +39,21 @@ urlpatterns = [
          name='desk-group-cash'),
     path('desk/registrations/<uuid:pk>/decline/', desk_views.DeclineApplicationView.as_view(),
          name='desk-decline'),
+    # During an event (`programme.py`): the timetable, the Bible study outlines
+    # and the updates. `live/` is what the app reads; `programme/` is where
+    # whoever runs the event writes them.
+    path('live/<uuid:pk>/', programme_views.LiveView.as_view(), name='event-live'),
+    path('programme/<uuid:pk>/', programme_views.ProgrammeView.as_view(), name='programme'),
+    path('programme/<uuid:pk>/sessions/', programme_views.SessionsView.as_view(),
+         name='programme-sessions'),
+    path('programme/<uuid:pk>/updates/', programme_views.UpdatesView.as_view(),
+         name='programme-updates'),
+    path('programme/sessions/<uuid:pk>/', programme_views.SessionView.as_view(),
+         name='programme-session'),
+    path('programme/sessions/<uuid:pk>/outlines/<str:section>/',
+         programme_views.OutlineView.as_view(), name='programme-outline'),
+    path('programme/updates/<uuid:pk>/', programme_views.UpdateView.as_view(),
+         name='programme-update'),
     # Before the router, whose `registrations/<pk>/` would take it.
     path('registrations/claim/', views.ClaimSeatView.as_view(), name='registration-claim'),
     # A shared event: the page a link in a WhatsApp status opens, and the
