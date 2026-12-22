@@ -120,6 +120,17 @@ class WhoGetsWhatTests(ProgrammeTestCase):
         self.assertEqual(self.client.get(f'{API}/live/{self.camp.id}/').status_code, 404)
 
 
+class TimeZoneTests(ProgrammeTestCase):
+    def test_times_are_given_in_the_events_own_zone(self):
+        self.study.starts_at = datetime(2026, 12, 22, 23, 30, tzinfo=dt_timezone.utc)
+        self.study.save()
+        for name, expected in (('Africa/Lagos', '2026-12-23T00:30:00+01:00'),
+                               ('Asia/Dubai', '2026-12-23T03:30:00+04:00'),
+                               ('Not/AZone', '2026-12-23T00:30:00+01:00')):
+            Event.objects.filter(pk=self.camp.pk).update(timezone_name=name)
+            self.assertEqual(self.live()['sessions'][0]['starts_at'], expected)
+
+
 class WritingTests(ProgrammeTestCase):
     def setUp(self):
         super().setUp()

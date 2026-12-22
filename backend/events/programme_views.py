@@ -13,8 +13,6 @@ rules are in `programme.py`; these views only ask them.
 Times are read and given in the event's own time zone, so "09:00" typed in the
 Console is nine o'clock at the camp.
 """
-from zoneinfo import ZoneInfo
-
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema
@@ -23,19 +21,11 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.dates import app_timezone
 from identity.authorization import HasPermission
 from identity.permissions_registry import Perm
 
 from . import programme
 from .models import Event, EventSession, EventUpdate, SessionOutline
-
-
-def _zone(event):
-    try:
-        return ZoneInfo(event.timezone_name)
-    except Exception:  # A name typed wrong, or blank.
-        return app_timezone()
 
 
 class SessionSerializer(serializers.ModelSerializer):
@@ -106,27 +96,23 @@ class _ManageView(APIView):
 
 
 def _managed(session, zone):
-    """A session as the Console edits it: local times, and every outline."""
+    """A session as the Console edits it: every outline, drafts too."""
     outlines = [
         {**programme.outline_payload(outline, teacher=True), 'is_published': outline.is_published}
         for outline in session.outlines.all()
     ]
-    return {
-        **programme.session_payload(session, outlines),
-        'starts_at': session.starts_at.astimezone(zone).isoformat(),
-        'ends_at': session.ends_at.astimezone(zone).isoformat() if session.ends_at else None,
-    }
+    return programme.session_payload(session, outlines, zone)
 
 
 class ProgrammeView(_ManageView):
     @extend_schema(responses={200: dict})
     def get(self, request, pk):
         event = self.event(pk)
-        zone = _zone(event)
+        zone = programme.zone_of(event)
         return Response({
             'event': str(event.id),
             'sessions': [_managed(s, zone) for s in event.sessions.prefetch_related('outlines')],
-            'updates': [programme.update_payload(u) for u in event.updates.all()[:50]],
+            'updates': [programme.update_payload(u, zone) for u in event.updates.all()[:50]],
             'people_to_tell': programme.people_to_tell(event).count(),
         })
 
@@ -135,7 +121,7 @@ class SessionsView(_ManageView):
     @extend_schema(request=SessionSerializer, responses={201: dict})
     def post(self, request, pk):
         event = self.event(pk)
-        zone = _zone(event)
+        zone = programme.zone_of(event)
         serializer = SessionSerializer(data=request.data, context={'zone': zone})
         serializer.is_valid(raise_exception=True)
         session = serializer.save(event=event)
@@ -146,7 +132,7 @@ class SessionView(_ManageView):
     @extend_schema(request=SessionSerializer, responses={200: dict})
     def patch(self, request, pk):
         session = self.session(pk)
-        zone = _zone(session.event)
+        zone = programme.zone_of(session.event)
         serializer = SessionSerializer(
             session, data=request.data, partial=True, context={'zone': zone})
         serializer.is_valid(raise_exception=True)
@@ -173,7 +159,7 @@ class OutlineView(_ManageView):
         SessionOutline.objects.update_or_create(
             session=session, section=section,
             defaults={**serializer.validated_data, 'updated_by': request.user})
-        return Response(_managed(session, _zone(session.event)))
+        return Response(_managed(session, programme.zone_of(session.event)))
 
     @extend_schema(responses={204: None})
     def delete(self, request, pk, section):
@@ -194,7 +180,8 @@ class UpdatesView(_ManageView):
         update = programme.post_update(
             event, request.user, serializer.validated_data['title'],
             serializer.validated_data.get('body', ''))
-        return Response(programme.update_payload(update), status=status.HTTP_201_CREATED)
+        return Response(programme.update_payload(update, programme.zone_of(event)),
+                        status=status.HTTP_201_CREATED)
 
 
 class UpdateView(_ManageView):

@@ -16,12 +16,14 @@ An outline opens to everyone it is for the moment it is published.
 """
 import logging
 import threading
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
 
+from common.dates import app_timezone
 from identity.authorization import has_any_permission
 from identity.permissions_registry import Perm
 
@@ -39,6 +41,14 @@ ADULT_AGE = 26
 
 _CHILD_GROUPS = ('toddler', 'children', 'pre_teen')
 _TEEN_GROUPS = ('teen', 'superteen')
+
+
+def zone_of(event):
+    """The event's own time zone, which every time here is given in."""
+    try:
+        return ZoneInfo(event.timezone_name)
+    except Exception:  # A name typed wrong, or blank.
+        return app_timezone()
 
 
 def registration_for(user, event):
@@ -113,12 +123,12 @@ def outline_payload(outline, teacher):
     return payload
 
 
-def session_payload(session, outlines):
+def session_payload(session, outlines, zone):
     return {
         'id': str(session.id),
         'title': session.title,
-        'starts_at': session.starts_at,
-        'ends_at': session.ends_at,
+        'starts_at': session.starts_at.astimezone(zone).isoformat(),
+        'ends_at': session.ends_at.astimezone(zone).isoformat() if session.ends_at else None,
         'venue': session.venue,
         'note': session.note,
         'section': session.section,
@@ -126,12 +136,12 @@ def session_payload(session, outlines):
     }
 
 
-def update_payload(update):
+def update_payload(update, zone):
     return {
         'id': str(update.id),
         'title': update.title,
         'body': update.body,
-        'created_at': update.created_at,
+        'created_at': update.created_at.astimezone(zone).isoformat(),
     }
 
 
@@ -149,12 +159,13 @@ def live(user, event):
     else:
         sections = []
 
+    zone = zone_of(event)
     sessions = [
         session_payload(session, [
             outline_payload(outline, teacher)
             for outline in session.outlines.all()
             if outline.is_published and outline.section in sections
-        ])
+        ], zone)
         for session in event.sessions.prefetch_related('outlines')
     ]
     inside = teacher or registration is not None
@@ -163,7 +174,7 @@ def live(user, event):
         'is_registered': registration is not None,
         'can_teach': teacher,
         'sessions': sessions,
-        'updates': [update_payload(u) for u in event.updates.all()[:50]] if inside else [],
+        'updates': [update_payload(u, zone) for u in event.updates.all()[:50]] if inside else [],
     }
 
 
