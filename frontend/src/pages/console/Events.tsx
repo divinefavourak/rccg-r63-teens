@@ -54,6 +54,7 @@ import { useConsoleStats } from '../../hooks/useConsoleStats';
 import { useDebounced } from '../../hooks/useDebounced';
 import { parseAPIDate } from '../../utils/dates';
 import { downloadCsv, downloadPdf, fetchRegistrations } from './exportRegistrations';
+import { Programme } from './Programme';
 
 /** `EventListSerializer`. */
 interface EventRow {
@@ -973,6 +974,7 @@ export const Events = () => {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<EventDraft | null>(null);
   const [open, setOpen] = useState<EventRow | null>(null);
+  const [programme, setProgramme] = useState<EventRow | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<EventRow | null>(null);
@@ -1057,6 +1059,7 @@ export const Events = () => {
   }, [canManage]);
 
   if (open) return <Registrations event={open} onBack={() => setOpen(null)} />;
+  if (programme) return <Programme event={programme} onBack={() => setProgramme(null)} />;
 
   const pending = stats?.sections.events?.registrations.pending ?? 0;
 
@@ -1251,6 +1254,9 @@ export const Events = () => {
                           <div className="flex justify-end gap-1.5">
                             <Btn variant="soft" onClick={() => setOpen(e)}>
                               Registrations
+                            </Btn>
+                            <Btn variant="soft" onClick={() => setProgramme(e)}>
+                              Programme
                             </Btn>
                             {/* Only a published event has a page to share. */}
                             {e.status === 'published' && e.share_url && (

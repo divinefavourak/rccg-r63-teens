@@ -81,12 +81,13 @@ rccg-r63-teens/
 - **Bible.** A built-in reader with several translations. A whole translation can be kept on the phone and read with no signal.
 - **Library.** Articles, podcasts, videos and the weekly teaching manuals.
 - **Events.** Register for a camp or conference, or apply and have a coordinator confirm it (guests from other regions too), make an "I'm coming" card, pay through Squad or send a parent a pay link, and hold a QR ticket.
+- **At the event.** While a camp is on, its page shows what is on now and next, the organisers' updates, and the Bible study outline for the children or the teens. Teachers get both, with the teacher's notes. It is saved on the phone for when the network is down.
 - **Progress.** Streaks with grace days, and reminders that stop for the day once the devotional is read.
 
 **For teachers and coordinators**
 
 - **Teacher tools in the app.** This week's manual, the class list, and a ticket scanner for check-in that keeps working offline.
-- **The Console** on the web. People, roles, the church hierarchy, events and bedspaces, registrations and exports, content review.
+- **The Console** on the web. People, roles, the church hierarchy, events with their timetable and outlines, bedspaces, registrations and exports, content review.
 
 ## Tech stack
 

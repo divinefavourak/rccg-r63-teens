@@ -469,7 +469,10 @@ def _live_registrations(event):
     Status = event.registrations.model.Status
     return (
         event.registrations
-        .filter(status__in=[Status.PENDING, Status.CONFIRMED, Status.WAITLISTED])
+        # Checked in most of all: they are at the venue, and a change made during
+        # the event is made for them.
+        .filter(status__in=[Status.PENDING, Status.CONFIRMED, Status.WAITLISTED,
+                            Status.CHECKED_IN])
         .exclude(user__isnull=True)
         .select_related('user', 'event')
     )
@@ -495,6 +498,32 @@ def notify_event_changed(event, summary):
             # while a retried task is not.
             dedupe_key=f'event:changed:{event.id}:{event.updated_at.isoformat()}',
         )
+        if notification:
+            sent += 1
+    return sent
+
+
+def notify_event_update(update, users):
+    """
+    Something the organisers posted during the event (`programme.post_update`),
+    to each of `users`. One person's failure never stops the rest.
+    """
+    sent = 0
+    for user in users:
+        try:
+            notification = send(
+                user,
+                NotificationType.EVENT,
+                update.title,
+                update.body or update.event.title,
+                deep_link=_event_link(update.event),
+                data={'event_id': str(update.event_id), 'event_title': update.event.title,
+                      'kind': 'event_update'},
+                dedupe_key=f'event:update:{update.id}',
+            )
+        except Exception:
+            logger.exception('Event update %s failed for user %s', update.id, user.pk)
+            continue
         if notification:
             sent += 1
     return sent

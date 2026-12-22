@@ -45,6 +45,7 @@ import type {
   DevotionalDetail,
   DevotionalListItem,
   EventDetail,
+  EventLive,
   EventListItem,
   Paginated,
   ProgressSummary,
@@ -70,6 +71,7 @@ export const keys = {
   progress: ['progress'] as const,
   events: ['events'] as const,
   event: (id: string) => ['event', id] as const,
+  eventLive: (id: string) => ['event-live', id] as const,
   notifications: ['notifications'] as const,
   unreadCount: ['notifications', 'unread-count'] as const,
   identity: ['identity'] as const,
@@ -257,6 +259,22 @@ export function useEvent(id: string | undefined) {
 }
 
 /**
+ * The event as it happens: the timetable, the Bible study outlines and the
+ * organisers' updates, in one answer. It is kept on the phone with the rest
+ * (`persist.ts`), so opening the event once is enough to have the outlines
+ * when the network at the camp is down.
+ */
+export function useEventLive(id: string | undefined) {
+  return useQuery({
+    queryKey: keys.eventLive(id ?? ''),
+    queryFn: () => api.get<EventLive>('/events/live/' + id + '/'),
+    enabled: !!id,
+    staleTime: STALE.inbox,
+    retry: retryTransient,
+  });
+}
+
+/**
  * Register for an event.
  *
  * The endpoint requires eleven attendee and guardian fields, so this takes a
@@ -271,6 +289,7 @@ export function useRegisterForEvent(id: string | undefined) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.events });
       qc.invalidateQueries({ queryKey: keys.myRegistrations });
+      qc.invalidateQueries({ queryKey: ['event-live'] });
       if (id) qc.invalidateQueries({ queryKey: keys.event(id) });
     },
   });
@@ -510,6 +529,7 @@ export function useClaimTicket() {
         list ? [seat, ...list.filter((r) => r.id !== seat.id)] : list,
       );
       qc.invalidateQueries({ queryKey: keys.myRegistrations });
+      qc.invalidateQueries({ queryKey: ['event-live'] });
     },
   });
 }
@@ -552,6 +572,7 @@ export function useSendReceipt() {
       if (receipt.registration) {
         qc.invalidateQueries({ queryKey: keys.receipts(receipt.registration) });
         qc.invalidateQueries({ queryKey: keys.myRegistrations });
+        qc.invalidateQueries({ queryKey: ['event-live'] });
       }
       if (receipt.batch) {
         qc.invalidateQueries({ queryKey: keys.batch(receipt.batch) });
