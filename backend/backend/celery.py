@@ -85,6 +85,15 @@ app.conf.beat_schedule = {
         'options': {'queue': 'default'},
     },
 
+    # Two Grace Days each on the 1st (docs/12-gamification.md). Hourly, so a new
+    # account has them long before it could miss a day; it never grants a month
+    # twice.
+    'monthly-grace-days': {
+        'task': 'progress.tasks.grant_monthly_grace',
+        'schedule': crontab(minute=5),
+        'options': {'queue': 'default'},
+    },
+
     # Happy New Year, 1 January 2027 only (the task checks the year). Every few
     # minutes because each call greets as many as it can and the next carries
     # on; nobody is greeted twice. See notifications/new_year.py.
