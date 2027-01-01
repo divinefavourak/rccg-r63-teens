@@ -217,6 +217,12 @@ export interface ProgressSummary {
   books_read: number;
 }
 
+/** `GET /progress/restore/`. `length` is null when there is nothing to restore. */
+export interface StreakRestoreOffer {
+  length: number | null;
+  days: string[];
+}
+
 // ─── Events (events/serializers.py EventListSerializer) ────────────────────
 
 export interface EventListItem {

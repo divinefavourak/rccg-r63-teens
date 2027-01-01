@@ -9,6 +9,7 @@ import type { StreakState, TodayResponse } from '../../src/api/types';
 import { Icon } from '../../src/components/Icon';
 import { InstallHint } from '../../src/components/InstallHint';
 import { StreakFire } from '../../src/components/StreakFire';
+import { StreakRestoreCard } from '../../src/components/StreakRestoreCard';
 import { useNavClearance } from '../../src/components/useNavClearance';
 import { DAY_MS, inRun, startOfDay, streakWeek, streakWords } from '../../src/data/streak';
 import { useAuth } from '../../src/state/auth';
@@ -120,7 +121,10 @@ export default function TodayScreen() {
                 onSignUp={signUp}
               />
             ) : (
-              <WeekStrip streak={data.streak} />
+              <>
+                <StreakRestoreCard />
+                <WeekStrip streak={data.streak} />
+              </>
             )}
 
             <Text

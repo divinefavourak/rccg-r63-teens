@@ -49,6 +49,7 @@ import type {
   EventListItem,
   Paginated,
   ProgressSummary,
+  StreakRestoreOffer,
   TodayResponse,
   DeskEvent,
   DeskEventDetail,
@@ -69,6 +70,8 @@ export const keys = {
   devotional: (id: string) => ['devotional', id] as const,
   devotionals: (params?: string) => ['devotionals', params ?? ''] as const,
   progress: ['progress'] as const,
+  // Under `progress`, so whatever moves the streak re-checks the offer too.
+  streakRestore: ['progress', 'restore'] as const,
   events: ['events'] as const,
   event: (id: string) => ['event', id] as const,
   eventLive: (id: string) => ['event-live', id] as const,
@@ -232,6 +235,30 @@ export function useProgress(enabled = true) {
     enabled,
     staleTime: STALE.mine,
     retry: retryTransient,
+  });
+}
+
+/** The streak a teen can have back after a day with no devotional, if any. */
+export function useStreakRestore(enabled = true) {
+  return useQuery({
+    queryKey: keys.streakRestore,
+    queryFn: () => api.get<StreakRestoreOffer>('/progress/restore/'),
+    enabled,
+    staleTime: STALE.mine,
+    retry: retryTransient,
+  });
+}
+
+export function useRestoreStreak() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.post<{ restored: boolean; current_length: number }>('/progress/restore/'),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: keys.today }),
+        qc.invalidateQueries({ queryKey: keys.progress }),
+      ]),
   });
 }
 

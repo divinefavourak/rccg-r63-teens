@@ -6,6 +6,7 @@ consistent with the stream that produced it.
 This module is the *only* writer of `StreakState` and the Grace-Day ledger.
 """
 from copy import copy
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from django.db import transaction
@@ -15,7 +16,7 @@ from common.dates import user_today
 
 from .models import (
     ActionType, GraceDayLedger, GraceReason, SpiritualAction, StreakPause,
-    StreakState,
+    StreakRestore, StreakRestoreDay, StreakState,
 )
 
 # Grace-Day policy (docs/12-gamification.md "Grace Days").
@@ -23,6 +24,9 @@ GRACE_CAP = 4                    # a teen holds at most this many at once
 MONTHLY_GRACE_ALLOCATION = 2     # granted on the 1st of each calendar month
 MAX_CONSECUTIVE_GRACE_COVER = 2  # grace bridges at most 2 consecutive misses
 DAYS_PER_EARNED_WEEK = 7         # +1 Grace Day per 7 genuinely-active days
+
+# How long after a day with no devotional its streak can still be restored.
+RESTORE_WINDOW_DAYS = 14
 
 # Streak-pause policy.
 MAX_PAUSE_DAYS = 14              # a single pause spans at most two weeks
@@ -80,16 +84,18 @@ def _advance_streak(user, day):
         state.current_length += 1
         state.last_active_on = day
         state.active_days_this_week += 1
-    elif _gap_covered_by_pause(user, last, day):
+    elif _gap_covered_by_pause(user, last, day) or not _missed_days(user, last, day):
         # A planned pause resumes the streak where it left off: paused days add no
-        # length (unlike a grace bridge), and the active-week run restarts.
+        # length (unlike a grace bridge), and the active-week run restarts. A
+        # restored day (`restore_streak`) is treated the same way.
         state.current_length += 1
         state.last_active_on = day
         state.active_days_this_week = 1
     elif _try_cover_gap(user, last, day):
         # Grace bridged the missed days; the run is continuous through `day`, but
         # the covered days were not active, so the active-week run restarts.
-        state.current_length += (day - last).days
+        # Restored days in the gap add no length, so they are left out.
+        state.current_length += len(_missed_days(user, last, day)) + 1
         state.last_active_on = day
         state.active_days_this_week = 1
     else:
@@ -112,6 +118,22 @@ def _advance_streak(user, day):
     return state
 
 
+def _days_between(start, end):
+    """The days strictly between two dates."""
+    return [start + timedelta(days=n) for n in range(1, (end - start).days)]
+
+
+def _missed_days(user, last_active_on, day):
+    """The days between the two that the teen missed and has not restored."""
+    between = _days_between(last_active_on, day)
+    if not between:
+        return []
+    restored = set(StreakRestore.objects.filter(
+        user=user, day__range=(between[0], between[-1]),
+    ).values_list('day', flat=True))
+    return [d for d in between if d not in restored]
+
+
 def _try_cover_gap(user, last_active_on, day):
     """
     Attempt to spend Grace Days on the missed days between `last_active_on` and
@@ -123,8 +145,7 @@ def _try_cover_gap(user, last_active_on, day):
     interruptions, it must never become a 4-days-a-month app
     (`docs/12-gamification.md` anti-loophole).
     """
-    missed_days = [last_active_on + timedelta(days=n)
-                   for n in range(1, (day - last_active_on).days)]
+    missed_days = _missed_days(user, last_active_on, day)
     if not (1 <= len(missed_days) <= MAX_CONSECUTIVE_GRACE_COVER):
         return False
     if grace_balance(user) < len(missed_days):
@@ -276,7 +297,9 @@ def live_length(user, state, today=None, balance=None):
     if today <= last + timedelta(days=1):
         return state.current_length
     # Today is not a missed day yet: there is still time to act.
-    missed = (today - last).days - 1
+    missed = len(_missed_days(user, last, today))
+    if not missed:
+        return state.current_length
     if _gap_covered_by_pause(user, last, today):
         return state.current_length
     if balance is None:
@@ -306,6 +329,141 @@ def live_streak_for(user):
         state = copy(streak_for(user))
     state.current_length = live_length(user, state, balance=balance)
     return state
+
+
+@dataclass(frozen=True)
+class _Restoration:
+    """What taking the offer would do. Worked out first, written only if taken."""
+    length: int                 # the streak the teen gets back
+    restore: list               # the days to mark restored
+    grace: list                 # missed days beside them that Grace Days cover
+    started_on: date | None     # None: the run never reset, so nothing to rejoin
+
+
+def restore_offer(user):
+    """
+    The streak this teen could have back, or None.
+
+    Offered when the run ended across a `StreakRestoreDay` and restoring that
+    day would leave them with a longer streak than they have now. Days they
+    missed for any other reason still need Grace Days, exactly as usual.
+    """
+    today = user_today(user)
+    # First, and on its own: on almost every day of the year this is the only
+    # query the offer costs.
+    open_days = set(StreakRestoreDay.objects.filter(
+        day__gte=today - timedelta(days=RESTORE_WINDOW_DAYS), day__lt=today,
+    ).values_list('day', flat=True))
+    if not open_days:
+        return None
+    with transaction.atomic():
+        lock_progress(user)
+        return _plan_restore(user, open_days, today)
+
+
+@transaction.atomic
+def restore_streak(user):
+    """
+    Take the offer. Returns the restored length, or None if there is nothing to
+    restore (so a double tap is harmless: the second finds no offer).
+    """
+    today = user_today(user)
+    open_days = set(StreakRestoreDay.objects.filter(
+        day__gte=today - timedelta(days=RESTORE_WINDOW_DAYS), day__lt=today,
+    ).values_list('day', flat=True))
+    lock_progress(user)
+    plan = _plan_restore(user, open_days, today)
+    if plan is None:
+        return None
+
+    StreakRestore.objects.bulk_create(
+        [StreakRestore(user=user, day=day) for day in plan.restore]
+    )
+    if plan.started_on is not None:
+        # They had already begun again: join the new run to the old one.
+        GraceDayLedger.objects.bulk_create([
+            GraceDayLedger(user=user, delta=-1, reason=GraceReason.STREAK_COVER,
+                           covered_on=day)
+            for day in plan.grace
+        ])
+        state = StreakState.objects.get(user=user)
+        state.current_length = plan.length
+        state.started_on = plan.started_on
+        state.longest_length = max(state.longest_length, plan.length)
+        state.save()
+    return plan.length
+
+
+def _plan_restore(user, open_days, today):
+    """The `_Restoration` on offer, or None. Call holding the progress lock."""
+    state = StreakState.objects.get(user=user)
+    if not open_days or state.last_active_on is None:
+        return None
+    balance = grace_balance(user)
+    now = live_length(user, state, today=today, balance=balance)
+
+    def bridge(last, day):
+        """(days to restore, days for Grace) across a gap, or None if too wide."""
+        missed = _missed_days(user, last, day)
+        restore = [d for d in missed if d in open_days]
+        grace = [d for d in missed if d not in open_days]
+        if not restore:
+            return None
+        if len(grace) > min(MAX_CONSECUTIVE_GRACE_COVER, balance):
+            return None
+        return restore, grace
+
+    if not now:
+        # Nothing done since the run ended: marking the day is enough, and the
+        # next action carries the old run on (spending any Grace then).
+        gap = bridge(state.last_active_on, today)
+        return gap and _Restoration(state.current_length, *gap, started_on=None)
+
+    # Already on a new run. Find the day before it, and the run that ended there.
+    before = (
+        SpiritualAction.objects
+        .filter(user=user, occurred_on__lt=state.started_on)
+        .order_by('-occurred_on').values_list('occurred_on', flat=True).first()
+    )
+    gap = before and bridge(before, state.started_on)
+    if not gap:
+        return None
+    length, started_on = _run_ending_on(user, before)
+    restore, grace = gap
+    return _Restoration(
+        length + len(grace) + state.current_length, restore, grace, started_on,
+    )
+
+
+def _run_ending_on(user, day):
+    """
+    The length and first day of the run that ended on `day`, rebuilt from the
+    action stream: a reset overwrites the length, but the stream keeps it all.
+    Follows `_advance_streak`: a Grace-covered day adds one, while a paused or
+    restored day joins the days around it and adds nothing.
+    """
+    active = set(SpiritualAction.objects.filter(
+        user=user, occurred_on__lte=day,
+    ).values_list('occurred_on', flat=True).distinct())
+    graced = set(GraceDayLedger.objects.filter(
+        user=user, reason=GraceReason.STREAK_COVER, covered_on__lt=day,
+    ).values_list('covered_on', flat=True))
+    joined = set(StreakRestore.objects.filter(
+        user=user, day__lt=day,
+    ).values_list('day', flat=True))
+    for pause in StreakPause.objects.filter(user=user, start_on__lt=day):
+        joined.update(_days_between(
+            pause.start_on - timedelta(days=1), pause.end_on + timedelta(days=1)))
+
+    length, started_on = 0, day
+    while True:
+        if day in active:
+            length, started_on = length + 1, day
+        elif day in graced:
+            length += 1
+        elif day not in joined:
+            return length, started_on
+        day -= timedelta(days=1)
 
 
 def action_type_counts(user):

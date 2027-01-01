@@ -12,5 +12,6 @@ urlpatterns = [
     path('summary/', views.ProgressSummaryView.as_view(), name='progress-summary'),
     path('calendar/', views.CalendarView.as_view(), name='progress-calendar'),
     path('pause/', views.PauseStreakView.as_view(), name='progress-pause'),
+    path('restore/', views.RestoreStreakView.as_view(), name='progress-restore'),
     path('', include(router.urls)),
 ]

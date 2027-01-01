@@ -121,3 +121,30 @@ class PauseStreakView(APIView):
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=400)
         return Response(StreakPauseSerializer(pause).data, status=201)
+
+
+class RestoreStreakView(APIView):
+    """
+    Get back a streak that ended on a day no devotional went out.
+
+    GET says whether there is one to restore (`length`, or null); POST restores
+    it. Both answer 200 with nothing to restore: it is the usual case, and a
+    second tap must not look like a failure.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        offer = services.restore_offer(request.user)
+        return Response({
+            'length': offer.length if offer else None,
+            'days': offer.restore if offer else [],
+        })
+
+    def post(self, request):
+        restored = services.restore_streak(request.user)
+        state = services.live_streak_for(request.user)
+        return Response({
+            'restored': restored is not None,
+            'current_length': state.current_length,
+        })
