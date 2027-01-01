@@ -382,6 +382,15 @@ class _Restoration:
     started_on: date            # where the joined run begins
 
 
+def excuse_day(day, note=''):
+    """
+    List `day` as one with no devotional, so it counts against nobody. Returns
+    True if it was not listed already.
+    """
+    _, added = StreakRestoreDay.objects.get_or_create(day=day, defaults={'note': note})
+    return added
+
+
 def restore_offer(user):
     """
     The streak this teen could have back, or None.

@@ -288,3 +288,29 @@ def alert_devotional_gaps():
 
     logger.warning('Devotional pipeline gap on %s — alerted %s user(s).', listed, sent)
     return sent
+
+
+@shared_task(name='content.tasks.excuse_day_without_devotional', ignore_result=True)
+def excuse_day_without_devotional():
+    """
+    If nothing was published yesterday, that day breaks nobody's streak.
+
+    Runs after midnight, when the day can no longer be saved. Judged by when
+    the reading went live, not by whether there is one now: a devotional
+    backfilled the morning after was no use to anybody on the day.
+    """
+    from datetime import timedelta
+
+    from common.dates import app_today, day_bounds
+    from content.models import Devotional
+    from progress import services as progress_services
+
+    yesterday = app_today() - timedelta(days=1)
+    _, midnight = day_bounds(yesterday)
+    if Devotional.objects.filter(date=yesterday, published_at__lt=midnight).exists():
+        return False
+    added = progress_services.excuse_day(
+        yesterday, note='No devotional was published (added automatically)')
+    if added:
+        logger.warning('No devotional on %s: it will not count against streaks.', yesterday)
+    return added

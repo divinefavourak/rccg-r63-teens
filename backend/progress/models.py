@@ -213,7 +213,8 @@ class StreakRestoreDay(UUIDMixin, models.Model):
     """
     A day the *app* let the teen down: no devotional went out, so it never
     counts as missed and costs no Grace, and a run already reset by it may be
-    restored. Added by staff in the admin, one row per day.
+    restored. Added by itself after midnight
+    (`content.tasks.excuse_day_without_devotional`), or by staff in the admin.
 
     Recorded rather than worked out from the devotional calendar, because a
     devotional backfilled later would make the day look as if nothing had been
