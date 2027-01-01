@@ -401,12 +401,22 @@ const CONFETTI: readonly (readonly [number, number, string, number, number, bool
 
 // ── Pieces ──────────────────────────────────────────────────────────────────
 
-/** A glyph centred on a point, with a little room so no curve is clipped. */
+/** Room round a glyph, in its own units, so no curve is clipped at its edge. */
+const PAD = 20;
+
+/** One glyph. The view is the size of its ink; the drawing is a little larger. */
 function Ink({ glyph, k, colour }: { glyph: Glyph; k: number; colour: string }) {
   return (
-    <Svg width={glyph.w * k} height={glyph.h * k} viewBox={`0 0 ${glyph.w} ${glyph.h}`}>
-      <Path d={glyph.d} fill={colour} />
-    </Svg>
+    <View style={{ width: glyph.w * k, height: glyph.h * k }}>
+      <Svg
+        width={(glyph.w + 2 * PAD) * k}
+        height={(glyph.h + 2 * PAD) * k}
+        viewBox={`${-PAD} ${-PAD} ${glyph.w + 2 * PAD} ${glyph.h + 2 * PAD}`}
+        style={{ position: 'absolute', left: -PAD * k, top: -PAD * k }}
+      >
+        <Path d={glyph.d} fill={colour} />
+      </Svg>
+    </View>
   );
 }
 
