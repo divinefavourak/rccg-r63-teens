@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
@@ -10,7 +10,6 @@ import { Icon } from '../../src/components/Icon';
 import { InstallHint } from '../../src/components/InstallHint';
 import {
   Bunting,
-  ConfettiShower,
   ConfettiSpecks,
   NewYearBanner,
   PartyHat,
@@ -66,9 +65,7 @@ export default function TodayScreen() {
 
   // The first week of January only.
   const newYear = useNewYearSeason();
-  const [shower, setShower] = useState(0);
-  const celebrate = useCallback(() => setShower((n) => n + 1), []);
-  const endShower = useCallback(() => setShower(0), []);
+  const openGoals = useCallback(() => router.push('/goals'), [router]);
 
   const openReading = useCallback(() => {
     const id = data?.devotional?.id;
@@ -114,7 +111,7 @@ export default function TodayScreen() {
         }
       >
         {/* Not waiting for the reading: the greeting stands whatever loads. */}
-        {newYear && <NewYearBanner name={name} onCelebrate={celebrate} />}
+        {newYear && <NewYearBanner name={name} onOpenGoals={openGoals} />}
 
         {today.isPending ? (
           <Loading />
@@ -163,8 +160,6 @@ export default function TodayScreen() {
           </>
         ) : null}
       </ScrollView>
-
-      {shower > 0 && <ConfettiShower key={shower} onDone={endShower} />}
     </View>
   );
 }

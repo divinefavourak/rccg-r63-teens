@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import {
   useBookmarks,
   useFavorites,
+  useGoals,
   useMyRegistrations,
   useProfile,
   useProgress,
@@ -56,6 +57,7 @@ function MemberMe() {
   const profile = useProfile();
   const progress = useProgress();
   const favorites = useFavorites();
+  const goals = useGoals();
   const bookmarks = useBookmarks();
   const tickets = useMyRegistrations();
   const unread = useUnreadCount();
@@ -71,9 +73,10 @@ function MemberMe() {
     profile.refetch();
     progress.refetch();
     favorites.refetch();
+    goals.refetch();
     bookmarks.refetch();
     tickets.refetch();
-  }, [profile, progress, favorites, bookmarks, tickets]);
+  }, [profile, progress, favorites, goals, bookmarks, tickets]);
 
   const name =
     profile.data?.full_name ||
@@ -89,6 +92,7 @@ function MemberMe() {
   const parish = profile.data?.parish || user?.parish || '';
 
   const saved = (favorites.data?.length ?? 0) + (bookmarks.data?.length ?? 0);
+  const openGoals = (goals.data ?? []).filter((goal) => !goal.is_done).length;
   const ticketCount = (tickets.data ?? []).filter(isLive).length;
   const unreadCount = unread.data?.unread_count ?? 0;
 
@@ -227,6 +231,13 @@ function MemberMe() {
             colour="amber"
             label="Progress"
             onPress={() => router.push('/progress')}
+          />
+          <MenuRow
+            icon="star"
+            colour="green"
+            label="My goals"
+            meta={openGoals > 0 ? String(openGoals) : undefined}
+            onPress={() => router.push('/goals')}
           />
           <MenuRow
             icon="bookmark"

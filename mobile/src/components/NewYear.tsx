@@ -23,10 +23,11 @@ import {
 } from '../splash/newYearPieces';
 import { POP } from '../theme/tokens';
 import { useReduceMotionPreference } from './Flame';
+import { Icon } from './Icon';
 
 /**
- * Today dressed for the New Year: the banner over the reading, the bunting,
- * the party hat and the confetti. Shown in the first week of January only
+ * Today dressed for the New Year: the banner over the reading (the way in to
+ * writing goals), the bunting, the party hat and the confetti. Shown in the first week of January only
  * (`splash/season.ts`). The pieces are the launch animation's own, so the
  * screen looks like where that animation landed.
  */
@@ -63,7 +64,7 @@ const STARS: readonly (readonly [number, number, number])[] = [
   [74, 90, 1], [88, 8, 1.3], [96, 52, 1], [3, 60, 1],
 ];
 
-export function NewYearBanner({ name, onCelebrate }: { name: string | null; onCelebrate: () => void }) {
+export function NewYearBanner({ name, onOpenGoals }: { name: string | null; onOpenGoals: () => void }) {
   const calm = useReduceMotionPreference();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const time = useSharedValue(0);
@@ -90,12 +91,10 @@ export function NewYearBanner({ name, onCelebrate }: { name: string | null; onCe
 
   return (
     <Pressable
-      onPress={onCelebrate}
-      disabled={calm}
+      onPress={onOpenGoals}
       accessible
-      accessibilityRole={calm ? 'header' : 'button'}
-      accessibilityLabel={`Happy New Year 2027. ${welcome(name)}`}
-      accessibilityHint={calm ? undefined : 'Throws confetti'}
+      accessibilityRole="button"
+      accessibilityLabel={`Happy New Year 2027. ${welcome(name)} ${INVITE}`}
       onLayout={(e) => setSize(e.nativeEvent.layout)}
       className="w-full gap-3 overflow-hidden rounded-3xl p-5"
       style={{ backgroundColor: NIGHT }}
@@ -166,9 +165,20 @@ export function NewYearBanner({ name, onCelebrate }: { name: string | null; onCe
       <Text className="font-ui-sb text-[14px] leading-5" style={{ color: CREAM }}>
         {welcome(name)}
       </Text>
+      <View
+        className="h-11 flex-row items-center gap-2 self-start rounded-full pl-5 pr-2"
+        style={{ backgroundColor: CREAM }}
+      >
+        <Text className="font-ui-sb text-[14px] leading-5 text-pop-on">{INVITE}</Text>
+        <View className="h-7 w-7 items-center justify-center rounded-full bg-pop-on">
+          <Icon name="chevronRight" size={16} color={CREAM} />
+        </View>
+      </View>
     </Pressable>
   );
 }
+
+const INVITE = 'Write my goals for 2027';
 
 function welcome(name: string | null): string {
   return `Welcome to 2027${name ? `, ${name}` : ''}. One day at a time.`;

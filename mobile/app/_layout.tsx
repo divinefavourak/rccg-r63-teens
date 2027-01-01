@@ -225,6 +225,7 @@ function AppShell({ fontsSettled }: { fontsSettled: boolean }) {
             <Stack.Screen name="tickets" />
             <Stack.Screen name="progress" />
             <Stack.Screen name="saved" />
+            <Stack.Screen name="goals" />
             <Stack.Screen name="settings/index" />
             <Stack.Screen name="settings/account" />
             <Stack.Screen name="settings/notifications" />

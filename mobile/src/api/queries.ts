@@ -50,6 +50,7 @@ import type {
   Paginated,
   ProgressSummary,
   StreakRestoreOffer,
+  Goal,
   TodayResponse,
   DeskEvent,
   DeskEventDetail,
@@ -82,6 +83,7 @@ export const keys = {
   drafts: ['devotionals', 'drafts'] as const,
   notificationPrefs: ['notifications', 'preferences'] as const,
   favorites: ['favorites'] as const,
+  goals: ['goals'] as const,
   myRegistrations: ['registrations', 'mine'] as const,
   receipts: (registration: string) => ['receipts', registration] as const,
   batches: (status: string) => ['batches', status] as const,
@@ -259,6 +261,71 @@ export function useRestoreStreak() {
         qc.invalidateQueries({ queryKey: keys.today }),
         qc.invalidateQueries({ queryKey: keys.progress }),
       ]),
+  });
+}
+
+// ─── Goals ─────────────────────────────────────────────────────────────────
+
+const GOALS = '/profiles/goals/';
+
+export function useGoals(enabled = true) {
+  return useQuery({
+    queryKey: keys.goals,
+    queryFn: () => api.get<Goal[]>(GOALS),
+    enabled,
+    staleTime: STALE.mine,
+    retry: retryTransient,
+  });
+}
+
+/** Adds a goal. Waits for the server: these words are only safe once saved. */
+export function useAddGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => api.post<Goal>(GOALS, { text }),
+    onSuccess: (goal) => {
+      qc.setQueryData<Goal[]>(keys.goals, (old = []) => [goal, ...old]);
+      return qc.invalidateQueries({ queryKey: keys.goals });
+    },
+  });
+}
+
+/** Ticks a goal, or unticks it. Shows at once and is put back if it fails. */
+export function useTickGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, done }: { id: string; done: boolean }) =>
+      api.patch<Goal>(`${GOALS}${id}/`, { is_done: done }),
+    onMutate: async ({ id, done }) => {
+      await qc.cancelQueries({ queryKey: keys.goals });
+      const previous = qc.getQueryData<Goal[]>(keys.goals);
+      qc.setQueryData<Goal[]>(keys.goals, (old) =>
+        old?.map((goal) => (goal.id === id ? { ...goal, is_done: done } : goal)),
+      );
+      return { previous };
+    },
+    onError: (_err, _input, context) => {
+      if (context?.previous) qc.setQueryData(keys.goals, context.previous);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.goals }),
+  });
+}
+
+/** Changes a goal's words. */
+export function useEditGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) =>
+      api.patch<Goal>(`${GOALS}${id}/`, { text }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.goals }),
+  });
+}
+
+export function useRemoveGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`${GOALS}${id}/`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.goals }),
   });
 }
 

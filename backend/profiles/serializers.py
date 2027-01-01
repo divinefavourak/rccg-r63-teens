@@ -5,7 +5,7 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from users.usernames import clean_username, model_validators
 
-from .models import TeenProfile, DevotionalProgress, ManualProgress, Favorite
+from .models import TeenProfile, DevotionalProgress, ManualProgress, Favorite, Goal
 
 User = get_user_model()
 
@@ -312,3 +312,22 @@ class FavoriteSerializer(serializers.ModelSerializer):
         validated_data.setdefault('profile', self.context['request'].user.teen_profile)
         favorite, _ = Favorite.objects.get_or_create(**validated_data)
         return favorite
+
+
+class GoalSerializer(serializers.ModelSerializer):
+    """A person's own goal (`models.Goal`)."""
+
+    class Meta:
+        model = Goal
+        fields = ['id', 'text', 'is_done', 'created_at']
+        read_only_fields = ['id', 'created_at']
+
+    def validate(self, attrs):
+        # Only when adding: a full list can still be edited and ticked off.
+        if self.instance is None:
+            user = self.context['request'].user
+            if Goal.objects.filter(user=user).count() >= Goal.MAX_PER_USER:
+                raise serializers.ValidationError(
+                    f'You can keep up to {Goal.MAX_PER_USER} goals. Remove one to add another.'
+                )
+        return attrs

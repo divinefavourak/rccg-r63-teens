@@ -11,7 +11,7 @@ from identity.authorization import HasPermission, IsSelfOrHasPermission, has_any
 from identity.permissions_registry import Perm
 from django.contrib.auth import get_user_model
 
-from .models import TeenProfile, DevotionalProgress, ManualProgress, Favorite
+from .models import TeenProfile, DevotionalProgress, ManualProgress, Favorite, Goal
 from .services import repair_profile
 from .serializers import (
     TeenProfileSerializer,
@@ -21,6 +21,7 @@ from .serializers import (
     DevotionalProgressSerializer,
     ManualProgressSerializer,
     FavoriteSerializer,
+    GoalSerializer,
 )
 
 User = get_user_model()
@@ -254,3 +255,23 @@ class FavoriteViewSet(viewsets.ModelViewSet):
             {'detail': 'Favorite not found.'},
             status=status.HTTP_404_NOT_FOUND
         )
+
+
+class GoalViewSet(viewsets.ModelViewSet):
+    """
+    The requester's own goals. Filtered to them with no role or superuser
+    exception, so anyone else's goal is a 404.
+    """
+
+    serializer_class = GoalSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    # At most `Goal.MAX_PER_USER` rows, so the whole list comes at once.
+    pagination_class = None
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Goal.objects.none()
+        return Goal.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
