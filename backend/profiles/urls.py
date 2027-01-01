@@ -10,6 +10,7 @@ router.register(r'profiles', views.TeenProfileViewSet, basename='profile')
 router.register(r'devotional-progress', views.DevotionalProgressViewSet, basename='devotional-progress')
 router.register(r'manual-progress', views.ManualProgressViewSet, basename='manual-progress')
 router.register(r'favorites', views.FavoriteViewSet, basename='favorite')
+router.register(r'goals', views.GoalViewSet, basename='goal')
 
 urlpatterns = [
     # My profile

@@ -10,7 +10,7 @@ from rest_framework.test import APITestCase
 
 from users.models import User
 
-from .models import TeenProfile
+from .models import Goal, TeenProfile
 
 # Uploaded photos are written to the storage backend. Point the tests at a
 # throwaway directory rather than the developer's media folder.
@@ -328,3 +328,60 @@ class AgeGroupBandTests(unittest.TestCase):
         # Teachers and coordinators sign up too; 26 and over is an adult.
         self.assertEqual(group(26), 'adult')
         self.assertEqual(group(48), 'adult')
+
+
+class GoalTests(APITestCase):
+    """Goals are private to whoever wrote them."""
+
+    url = '/api/v1/profiles/goals/'
+
+    def setUp(self):
+        self.user, self.other = (
+            User.objects.create_user(username=n, email=f'{n}@example.com', password='x-pass-12345')
+            for n in ('goal-setter', 'someone-else')
+        )
+        self.client.force_authenticate(self.user)
+
+    def test_write_edit_tick_and_remove(self):
+        # An account with no TeenProfile can keep goals too.
+        made = self.client.post(self.url, {'text': '  Read the whole Bible  '})
+        self.assertEqual(201, made.status_code)
+        self.assertEqual('Read the whole Bible', made.data['text'])
+        one = f"{self.url}{made.data['id']}/"
+        self.assertTrue(self.client.patch(one, {'is_done': True}).data['is_done'])
+        self.assertEqual('Read the New Testament',
+                         self.client.patch(one, {'text': 'Read the New Testament'}).data['text'])
+        self.assertEqual(1, len(self.client.get(self.url).data))
+        self.assertEqual(204, self.client.delete(one).status_code)
+        self.assertEqual([], self.client.get(self.url).data)
+
+    def test_nobody_else_can_reach_it(self):
+        goal = Goal.objects.create(user=self.user, text='Private')
+        one = f'{self.url}{goal.id}/'
+        self.other.is_superuser = self.other.is_staff = True
+        self.other.save()
+        self.client.force_authenticate(self.other)
+        self.assertEqual([], self.client.get(self.url).data)
+        for answer in (self.client.get(one), self.client.patch(one, {'text': 'x'}),
+                       self.client.delete(one)):
+            self.assertEqual(404, answer.status_code)
+        self.client.force_authenticate(None)
+        self.assertIn(self.client.get(self.url).status_code, (401, 403))
+
+    def test_owner_cannot_be_chosen(self):
+        self.client.post(self.url, {'text': 'Mine', 'user': str(self.other.id)})
+        self.assertEqual(self.user, Goal.objects.get().user)
+
+    def test_empty_too_long_and_too_many(self):
+        self.assertEqual(400, self.client.post(self.url, {'text': '   '}).status_code)
+        self.assertEqual(400, self.client.post(self.url, {'text': 'x' * 201}).status_code)
+        Goal.objects.bulk_create(
+            Goal(user=self.user, text=str(i)) for i in range(Goal.MAX_PER_USER))
+        self.assertEqual(400, self.client.post(self.url, {'text': 'One more'}).status_code)
+        goal = Goal.objects.first()
+        self.assertEqual(200, self.client.patch(f'{self.url}{goal.id}/', {'is_done': True}).status_code)
+
+    def test_goes_with_the_account(self):
+        Goal.objects.create(user=self.user, text='Mine')
+        self.user.delete()
+        self.assertEqual(0, Goal.objects.count())

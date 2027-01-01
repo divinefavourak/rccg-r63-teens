@@ -65,6 +65,9 @@ const SECTIONS: LegalSection[] = [
               were last active.
             </>,
             <>
+              <B>Your goals, if you write any.</B> Leaders and other teens cannot see them in the app.
+            </>,
+            <>
               <B>Event registrations.</B> When you register for an event we ask for a parent or guardian’s name,
               phone, email and relationship to you, and an emergency contact. Some events, such as camps, also ask
               about medical conditions, allergies, medication, dietary needs and blood group, so the people

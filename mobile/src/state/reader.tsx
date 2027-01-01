@@ -31,9 +31,17 @@ interface Stored {
   /** OSIS code, e.g. 'John'. */
   book: string;
   chapter: number;
+  /** The translation last picked, e.g. 'NKJV'. Null until one is: the server's default. */
+  translation: string | null;
 }
 
-const DEFAULTS: Stored = { theme: 'auto', fontSize: 18, book: 'John', chapter: 1 };
+const DEFAULTS: Stored = {
+  theme: 'auto',
+  fontSize: 18,
+  book: 'John',
+  chapter: 1,
+  translation: null,
+};
 
 interface ReaderValue extends Stored {
   /** False until the saved choices are read, so the reader never opens on the wrong page. */
@@ -43,12 +51,14 @@ interface ReaderValue extends Stored {
   setTheme: (theme: ReaderThemeChoice) => void;
   setFontSize: (size: number) => void;
   setPosition: (book: string, chapter: number) => void;
+  setTranslation: (code: string) => void;
 }
 
 const ReaderContext = createContext<ReaderValue | null>(null);
 
 /**
- * How the Bible reads on this phone: theme, text size and the page last open.
+ * How the Bible reads on this phone: theme, text size, translation and the page
+ * last open.
  *
  * Shared rather than local to the Bible tab because Settings changes the same
  * two choices, and kept on the device rather than the account because a teen
@@ -92,6 +102,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
     (book: string, chapter: number) => update({ book, chapter }),
     [update],
   );
+  const setTranslation = useCallback((translation: string) => update({ translation }), [update]);
 
   const value = useMemo<ReaderValue>(
     () => ({
@@ -101,8 +112,9 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
       setTheme,
       setFontSize,
       setPosition,
+      setTranslation,
     }),
-    [stored, ready, scheme, setTheme, setFontSize, setPosition],
+    [stored, ready, scheme, setTheme, setFontSize, setPosition, setTranslation],
   );
 
   return <ReaderContext.Provider value={value}>{children}</ReaderContext.Provider>;

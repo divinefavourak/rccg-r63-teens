@@ -7,7 +7,10 @@ in the admin can't desynchronise the streak from the events that produced it.
 """
 from django.contrib import admin
 
-from .models import GraceDayLedger, SpiritualAction, StreakPause, StreakState
+from .models import (
+    GraceDayLedger, SpiritualAction, StreakPause, StreakRestore, StreakRestoreDay,
+    StreakState,
+)
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -54,3 +57,22 @@ class StreakPauseAdmin(ReadOnlyAdmin):
     search_fields = ('user__username', 'user__email')
     date_hierarchy = 'start_on'
     ordering = ('-start_on',)
+
+
+@admin.register(StreakRestoreDay)
+class StreakRestoreDayAdmin(admin.ModelAdmin):
+    """
+    The one thing here staff do edit. Add a day on which no devotional went
+    out, and everyone whose streak ended on it is offered it back in the app.
+    """
+
+    list_display = ('day', 'note', 'created_at')
+    ordering = ('-day',)
+
+
+@admin.register(StreakRestore)
+class StreakRestoreAdmin(ReadOnlyAdmin):
+    list_display = ('user', 'day', 'created_at')
+    list_filter = ('day',)
+    search_fields = ('user__username', 'user__email')
+    ordering = ('-created_at',)

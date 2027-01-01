@@ -207,3 +207,50 @@ class StreakPause(UUIDMixin, models.Model):
 
     def __str__(self):
         return f'{self.user_id} paused {self.start_on}..{self.end_on}'
+
+
+class StreakRestoreDay(UUIDMixin, models.Model):
+    """
+    A day the *app* let the teen down: no devotional went out, so a run that
+    ended on it may be restored. Added by staff in the admin, one row per day.
+
+    Recorded rather than worked out from the devotional calendar, because a
+    devotional backfilled later would make the day look as if nothing had been
+    wrong with it (and `progress` may not import `content`).
+    """
+
+    day = models.DateField(unique=True)
+    note = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-day']
+
+    def __str__(self):
+        return f'{self.day}: {self.note}' if self.note else str(self.day)
+
+
+class StreakRestore(UUIDMixin, AppendOnlyModel):
+    """
+    A teen took the offer for one `StreakRestoreDay`: that day no longer counts
+    as missed for them. Like a paused day, it adds no length of its own.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='streak_restores',
+    )
+    day = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'day'], name='progress_one_restore_per_day',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.user_id} restored {self.day}'

@@ -84,6 +84,15 @@ app.conf.beat_schedule = {
         'schedule': crontab(hour=8, minute=0),
         'options': {'queue': 'default'},
     },
+
+    # Happy New Year, 1 January 2027 only (the task checks the year). Every few
+    # minutes because each call greets as many as it can and the next carries
+    # on; nobody is greeted twice. See notifications/new_year.py.
+    'new-year-greetings': {
+        'task': 'notifications.tasks.send_new_year_greetings',
+        'schedule': crontab(hour='8-11', minute='*/5', day_of_month=1, month_of_year=1),
+        'options': {'queue': 'default'},
+    },
 }
 
 app.conf.timezone = 'Africa/Lagos'

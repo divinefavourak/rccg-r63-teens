@@ -8,9 +8,17 @@ import { useCompleteChallenge, useToday, useUnreadCount } from '../../src/api/qu
 import type { StreakState, TodayResponse } from '../../src/api/types';
 import { Icon } from '../../src/components/Icon';
 import { InstallHint } from '../../src/components/InstallHint';
+import {
+  Bunting,
+  ConfettiSpecks,
+  NewYearBanner,
+  PartyHat,
+} from '../../src/components/NewYear';
 import { StreakFire } from '../../src/components/StreakFire';
+import { StreakRestoreCard } from '../../src/components/StreakRestoreCard';
 import { useNavClearance } from '../../src/components/useNavClearance';
 import { DAY_MS, inRun, startOfDay, streakWeek, streakWords } from '../../src/data/streak';
+import { useNewYearSeason } from '../../src/splash/season';
 import { useAuth } from '../../src/state/auth';
 import { useMyPhoto } from '../../src/state/photo';
 import { Object3D } from '../../src/ui/art';
@@ -53,6 +61,11 @@ export default function TodayScreen() {
   const today = useToday();
   const unread = useUnreadCount(!isGuest);
   const data = today.data;
+  const name = isGuest ? null : (user?.first_name ?? null);
+
+  // The first week of January only.
+  const newYear = useNewYearSeason();
+  const openGoals = useCallback(() => router.push('/goals'), [router]);
 
   const openReading = useCallback(() => {
     const id = data?.devotional?.id;
@@ -71,13 +84,15 @@ export default function TodayScreen() {
   return (
     <View className="flex-1 bg-surf-base">
       <Header
-        name={isGuest ? null : (user?.first_name ?? null)}
+        name={name}
         photo={photo}
+        party={newYear}
         date={data?.date}
         streak={isGuest ? null : (data?.streak?.current_length ?? null)}
         hasUnread={(unread.data?.unread_count ?? 0) > 0}
         onBell={openInbox}
       />
+      {newYear && <Bunting />}
       {offline && <OfflineBar />}
 
       <ScrollView
@@ -95,6 +110,9 @@ export default function TodayScreen() {
           <RefreshControl refreshing={today.isRefetching} onRefresh={today.refetch} />
         }
       >
+        {/* Not waiting for the reading: the greeting stands whatever loads. */}
+        {newYear && <NewYearBanner name={name} onOpenGoals={openGoals} />}
+
         {today.isPending ? (
           <Loading />
         ) : failed ? (
@@ -108,7 +126,7 @@ export default function TodayScreen() {
           </View>
         ) : data ? (
           <>
-            <Reading data={data} onOpen={openReading} />
+            <Reading data={data} onOpen={openReading} party={newYear} />
 
             {/* Web only, and only until the site is on the Home Screen. */}
             <InstallHint />
@@ -120,15 +138,21 @@ export default function TodayScreen() {
                 onSignUp={signUp}
               />
             ) : (
-              <WeekStrip streak={data.streak} />
+              <>
+                <StreakRestoreCard />
+                <WeekStrip streak={data.streak} />
+              </>
             )}
 
-            <Text
-              accessibilityRole="header"
-              className="font-ui-b text-[20px] leading-7 tracking-[-0.2px] text-ink-1"
-            >
-              Your day
-            </Text>
+            <View className="flex-row items-center gap-3">
+              <Text
+                accessibilityRole="header"
+                className="font-ui-b text-[20px] leading-7 tracking-[-0.2px] text-ink-1"
+              >
+                Your day
+              </Text>
+              {newYear && <ConfettiSpecks />}
+            </View>
 
             <DayGrid data={data} isGuest={isGuest} />
 
@@ -145,6 +169,7 @@ export default function TodayScreen() {
 const Header = memo(function Header({
   name,
   photo,
+  party,
   date,
   streak,
   hasUnread,
@@ -153,6 +178,8 @@ const Header = memo(function Header({
   /** Null for a guest. */
   name: string | null;
   photo: string | null;
+  /** Wearing the New Year hat. */
+  party: boolean;
   date: string | undefined;
   streak: number | null;
   hasUnread: boolean;
@@ -166,19 +193,22 @@ const Header = memo(function Header({
       className="flex-row items-center gap-3 px-5 pb-2"
       style={{ paddingTop: insets.top + HEADER_GAP }}
     >
-      <View className="h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-pop-amber">
-        {photo ? (
-          <Image
-            source={photo}
-            contentFit="cover"
-            accessibilityLabel="Your photo"
-            style={{ width: 48, height: 48 }}
-          />
-        ) : (
-          <Text className="font-ui-b text-[17px] leading-6 text-pop-on">
-            {name ? name.charAt(0).toUpperCase() : '👋'}
-          </Text>
-        )}
+      <View>
+        <View className="h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-pop-amber">
+          {photo ? (
+            <Image
+              source={photo}
+              contentFit="cover"
+              accessibilityLabel="Your photo"
+              style={{ width: 48, height: 48 }}
+            />
+          ) : (
+            <Text className="font-ui-b text-[17px] leading-6 text-pop-on">
+              {name ? name.charAt(0).toUpperCase() : '👋'}
+            </Text>
+          )}
+        </View>
+        {party && <PartyHat />}
       </View>
 
       <View className="flex-1">
@@ -221,7 +251,15 @@ const Header = memo(function Header({
 
 // ─── The reading ───────────────────────────────────────────────────────────
 
-function Reading({ data, onOpen }: { data: TodayResponse; onOpen: () => void }) {
+function Reading({
+  data,
+  onOpen,
+  party,
+}: {
+  data: TodayResponse;
+  onOpen: () => void;
+  party: boolean;
+}) {
   // A pipeline gap is a 200 with `has_devotional: false`, not a 404 — the
   // streak and challenge below are still true, so the screen keeps working and
   // only this card changes (06-user-flows.md flow 5).
@@ -248,7 +286,7 @@ function Reading({ data, onOpen }: { data: TodayResponse; onOpen: () => void }) 
       actionLabel={data.devotional_completed ? 'Read again' : 'Read now'}
       onPress={onOpen}
       drawing="reading-side"
-      object="notebook"
+      object={party ? 'gift' : 'notebook'}
     />
   );
 }

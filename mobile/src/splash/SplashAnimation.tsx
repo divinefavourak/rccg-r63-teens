@@ -52,16 +52,16 @@ import {
 // ── Timing ──────────────────────────────────────────────────────────────────
 
 /** Where the badge has settled. The clock waits here until the app is ready. */
-const EXIT = 2.5;
+export const EXIT = 2.5;
 /** The end of the hand-over. */
-const END = EXIT + 0.95;
+export const END = EXIT + 0.95;
 
 type Bezier = readonly [number, number, number, number];
 /** A moment on the clock, the value there, and how to ease into it. */
 type Key = readonly [at: number, value: number, ease?: Bezier];
-type Track = readonly Key[];
+export type Track = readonly Key[];
 
-interface Tracks {
+export interface Tracks {
   opacity?: Track;
   scale?: Track;
   scaleX?: Track;
@@ -72,15 +72,15 @@ interface Tracks {
   y?: Track;
 }
 
-const OUT: Bezier = [0, 0, 0.58, 1];
-const IN: Bezier = [0.42, 0, 1, 1];
-const IN_OUT: Bezier = [0.42, 0, 0.58, 1];
+export const OUT: Bezier = [0, 0, 0.58, 1];
+export const IN: Bezier = [0.42, 0, 1, 1];
+export const IN_OUT: Bezier = [0.42, 0, 0.58, 1];
 /** Lands a little past its mark and comes back. */
-const BACK: Bezier = [0.34, 1.56, 0.64, 1];
+export const BACK: Bezier = [0.34, 1.56, 0.64, 1];
 /** Fast away, long soft landing. */
-const EXPO: Bezier = [0.16, 1, 0.3, 1];
-const SETTLE: Bezier = [0.65, 0, 0.35, 1];
-const OPEN: Bezier = [0.7, 0, 0.3, 1];
+export const EXPO: Bezier = [0.16, 1, 0.3, 1];
+export const SETTLE: Bezier = [0.65, 0, 0.35, 1];
+export const OPEN: Bezier = [0.7, 0, 0.3, 1];
 
 /** A CSS-style cubic-bezier, solved for `p` along the time axis. */
 function bezier(p: number, e: Bezier): number {
@@ -103,7 +103,7 @@ function bezier(p: number, e: Bezier): number {
  * A track's value at `t`. Before its first key a track holds that key's
  * value, and after its last it holds the last — the same rule Figma applies.
  */
-function sample(track: Track, t: number): number {
+export function sample(track: Track, t: number): number {
   'worklet';
   if (t <= track[0][0]) return track[0][1];
   for (let i = 1; i < track.length; i++) {
@@ -118,7 +118,7 @@ function sample(track: Track, t: number): number {
 }
 
 /** Arrive from small, a touch past full size and back, fading in as it starts. */
-function pop(at: number, length: number, from = 0.001): Tracks {
+export function pop(at: number, length: number, from = 0.001): Tracks {
   return {
     scale: [
       [at, from],
@@ -134,7 +134,7 @@ function pop(at: number, length: number, from = 0.001): Tracks {
 // ── Geometry ────────────────────────────────────────────────────────────────
 
 /** The disc and the badge on it, in design pixels. Everything hangs off this. */
-const BADGE = 300;
+export const BADGE = 300;
 /** Logo units to design pixels at the badge's finished size. */
 const K = BADGE / LOGO_DISC;
 /**
@@ -147,7 +147,7 @@ const TREE_K = K * GROW;
 const TREE_BOX = BADGE * GROW;
 const inTree = (unit: number) => (unit - LOGO_CENTRE) * TREE_K + TREE_BOX / 2;
 
-const DISC = '#F9F6F1';
+export const DISC = '#F9F6F1';
 const NAVY = '#2A2859';
 const TEAL = '#45B4C0';
 const RED = '#E0444A';
@@ -356,7 +356,7 @@ const BADGE_LEAVE: Tracks = {
     [EXIT + 0.22, 1.14, IN],
   ],
 };
-const LAYER_FADE: Track = [
+export const LAYER_FADE: Track = [
   [EXIT + 0.45, 1],
   [EXIT + 0.7, 0, IN_OUT],
 ];
@@ -388,7 +388,7 @@ interface MovingProps {
 }
 
 /** A view that follows its tracks. Anything without a track stays as drawn. */
-const Moving = memo(function Moving({ clock, tracks, style, children }: MovingProps) {
+export const Moving = memo(function Moving({ clock, tracks, style, children }: MovingProps) {
   const animated = useAnimatedStyle(() => {
     const t = clock.value;
     const scale = tracks.scale ? sample(tracks.scale, t) : 1;
@@ -471,9 +471,110 @@ function Arc({ clock, left, d }: { clock: SharedValue<number>; left: number; d: 
 
 const LETTER_BOX = 40;
 
+/**
+ * Everything on the disc: the ring, the lettering, the tree and the seals. It
+ * grows over the clock's first `EXIT` seconds and leaves just after, so
+ * another launch animation can use it by driving the clock at its own pace.
+ */
+export const Badge = memo(function Badge({ clock }: { clock: SharedValue<number> }) {
+  return (
+    <Moving clock={clock} tracks={BADGE_LEAVE} style={StyleSheet.absoluteFill}>
+      {ARCS.map((arc) => (
+        <Arc key={arc.left} clock={clock} left={arc.left} d={arc.d} />
+      ))}
+
+      {TOP_LETTERS.map((letter, i) => (
+        <Moving
+          key={i}
+          clock={clock}
+          tracks={LETTER_TRACKS[i]}
+          style={{
+            position: 'absolute',
+            left: letter.cx - LETTER_BOX / 2,
+            top: letter.cy - LETTER_BOX / 2,
+            width: LETTER_BOX,
+            height: LETTER_BOX,
+          }}
+        >
+          <Svg
+            width={LETTER_BOX}
+            height={LETTER_BOX}
+            viewBox={`${letter.cx - LETTER_BOX / 2} ${letter.cy - LETTER_BOX / 2} ${LETTER_BOX} ${LETTER_BOX}`}
+          >
+            <Path d={letter.d} fill={NAVY} />
+          </Svg>
+        </Moving>
+      ))}
+
+      <Moving clock={clock} tracks={LOWER_LETTERING} style={StyleSheet.absoluteFill}>
+        <Svg width={BADGE} height={BADGE} viewBox={`0 0 ${BADGE} ${BADGE}`}>
+          <Path d={BOTTOM_LETTERING} fill={NAVY} />
+        </Svg>
+      </Moving>
+
+      <Moving
+        clock={clock}
+        tracks={TREE_SETTLE}
+        style={{
+          position: 'absolute',
+          left: (BADGE - TREE_BOX) / 2,
+          top: (BADGE - TREE_BOX) / 2,
+          width: TREE_BOX,
+          height: TREE_BOX,
+        }}
+      >
+        <Limb clock={clock} shape={TREE.trunk} tracks={TRUNK} fill="url(#splash-trunk)">
+          <Defs>
+            <LinearGradient id="splash-trunk" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#EE5A3C" />
+              <Stop offset="0.5" stopColor="#F0853B" />
+              <Stop offset="1" stopColor="#F6AB2E" />
+            </LinearGradient>
+          </Defs>
+        </Limb>
+        <Limb clock={clock} shape={TREE.leaf} tracks={LEAF} fill="#F5B846" />
+        <Limb clock={clock} shape={TREE.flame} tracks={FLAME} fill="url(#splash-flame)">
+          <Defs>
+            <LinearGradient id="splash-flame" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor="#FBBC38" />
+              <Stop offset="1" stopColor="#F3A32B" />
+            </LinearGradient>
+          </Defs>
+        </Limb>
+        {FIGURES.map(([shape, tracks], i) => (
+          <Limb key={i} clock={clock} shape={shape} tracks={tracks} fill={TEAL} />
+        ))}
+        {HEADS.map(([cx, cy, r, red], i) => (
+          <Moving
+            key={i}
+            clock={clock}
+            tracks={HEAD_TRACKS[i]}
+            style={{
+              position: 'absolute',
+              left: inTree(cx - r),
+              top: inTree(cy - r),
+              width: 2 * r * TREE_K,
+              height: 2 * r * TREE_K,
+              borderRadius: r * TREE_K,
+              backgroundColor: red ? RED : TEAL,
+            }}
+          />
+        ))}
+      </Moving>
+
+      <Moving clock={clock} tracks={SEAL_TRACKS[0]} style={sealAt(436)}>
+        <Image source={JUNIOR_CHURCH_SEAL} contentFit="contain" transition={0} style={styles.seal} />
+      </Moving>
+      <Moving clock={clock} tracks={SEAL_TRACKS[1]} style={sealAt(589)}>
+        <Image source={JUNIOR_SEAL} contentFit="contain" transition={0} style={styles.seal} />
+      </Moving>
+    </Moving>
+  );
+});
+
 // ── The splash ──────────────────────────────────────────────────────────────
 
-interface SplashAnimationProps {
+export interface SplashAnimationProps {
   /** Seconds along the timeline. Owned by the caller so the app can rise with it. */
   clock: SharedValue<number>;
   /** The first screen is drawn underneath and can be shown. */
@@ -482,23 +583,17 @@ interface SplashAnimationProps {
   onDone: () => void;
 }
 
-export function SplashAnimation({ clock, ready, onDone }: SplashAnimationProps) {
-  const tokens = useTokens();
-  const { width, height } = useWindowDimensions();
-  // Drawn for a 360-wide phone, and allowed to grow a little on larger ones.
-  const fit = Math.min(1.35, Math.max(0.85, width / 360));
-  // How far the disc has to open to cover the corners of the screen.
-  const cover = (Math.hypot(width, height) / BADGE / fit) * 1.15;
-  // The still the phone shows first has a 90pt disc whatever the screen size.
-  const swell: Track = [
-    [0.1, 0.3 / fit],
-    [0.62, 1, BACK],
-  ];
-  const open: Track = [
-    [EXIT + 0.05, 1],
-    [EXIT + 0.5, cover, OPEN],
-  ];
+interface SplashRun extends SplashAnimationProps {
+  /** Where the clock waits until the app is ready, and where the exit ends. */
+  rest: number;
+  end: number;
+}
 
+/**
+ * Runs a launch animation: plays to `rest`, waits there for the app, plays the
+ * exit, and honours reduced motion and a tap to hurry.
+ */
+export function useSplashRun({ clock, rest, end, ready, onDone }: SplashRun) {
   /** null until the accessibility setting has been read. */
   const [calm, setCalm] = useState<boolean | null>(null);
   const [settled, setSettled] = useState(false);
@@ -525,18 +620,18 @@ export function SplashAnimation({ clock, ready, onDone }: SplashAnimationProps) 
     if (calm === null) return;
     if (calm) {
       // No growing: the finished badge, held long enough to be recognised.
-      clock.value = EXIT;
+      clock.value = rest;
       const hold = setTimeout(() => setSettled(true), 600);
       return () => clearTimeout(hold);
     }
     clock.value = withTiming(
-      EXIT,
-      { duration: EXIT * 1000, easing: Easing.linear, reduceMotion: ReduceMotion.Never },
+      rest,
+      { duration: rest * 1000, easing: Easing.linear, reduceMotion: ReduceMotion.Never },
       (finished) => {
         if (finished) scheduleOnRN(setSettled, true);
       },
     );
-  }, [calm, clock]);
+  }, [calm, clock, rest]);
 
   useEffect(() => {
     if (!settled || !ready || leaving.current) return;
@@ -550,29 +645,51 @@ export function SplashAnimation({ clock, ready, onDone }: SplashAnimationProps) 
       return;
     }
     clock.value = withTiming(
-      END,
-      { duration: (END - EXIT) * 1000, easing: Easing.linear, reduceMotion: ReduceMotion.Never },
+      end,
+      { duration: (end - rest) * 1000, easing: Easing.linear, reduceMotion: ReduceMotion.Never },
       () => scheduleOnRN(onDone),
     );
-  }, [settled, ready, calm, clock, fade, onDone]);
+  }, [settled, ready, calm, clock, fade, onDone, rest, end]);
 
   // A tap runs the rest of the growth through quickly. It cannot leave before
   // the app is ready, because there would be nothing underneath to show.
   const hurry = useCallback(() => {
     if (calm !== false || settled) return;
     clock.value = withTiming(
-      EXIT,
+      rest,
       { duration: DURATION.slow, easing: Easing.linear, reduceMotion: ReduceMotion.Never },
       (finished) => {
         if (finished) scheduleOnRN(setSettled, true);
       },
     );
-  }, [calm, settled, clock]);
+  }, [calm, settled, clock, rest]);
 
   // The native still is let go only once this, its exact copy, is on screen.
   const onLayout = useCallback(() => {
     SplashScreen.hideAsync().catch(() => {});
   }, []);
+
+  return { calm, fade, hurry, onLayout };
+}
+
+export function SplashAnimation({ clock, ready, onDone }: SplashAnimationProps) {
+  const tokens = useTokens();
+  const { width, height } = useWindowDimensions();
+  // Drawn for a 360-wide phone, and allowed to grow a little on larger ones.
+  const fit = Math.min(1.35, Math.max(0.85, width / 360));
+  // How far the disc has to open to cover the corners of the screen.
+  const cover = (Math.hypot(width, height) / BADGE / fit) * 1.15;
+  // The still the phone shows first has a 90pt disc whatever the screen size.
+  const swell: Track = [
+    [0.1, 0.3 / fit],
+    [0.62, 1, BACK],
+  ];
+  const open: Track = [
+    [EXIT + 0.05, 1],
+    [EXIT + 0.5, cover, OPEN],
+  ];
+
+  const { fade, hurry, onLayout } = useSplashRun({ clock, rest: EXIT, end: END, ready, onDone });
 
   const layerStyle = useAnimatedStyle(() => ({
     opacity: sample(LAYER_FADE, clock.value) * fade.value,
@@ -641,97 +758,7 @@ export function SplashAnimation({ clock, ready, onDone }: SplashAnimationProps) 
 
           <Animated.View style={[styles.disc, discStyle]} />
 
-          <Moving clock={clock} tracks={BADGE_LEAVE} style={StyleSheet.absoluteFill}>
-            {ARCS.map((arc) => (
-              <Arc key={arc.left} clock={clock} left={arc.left} d={arc.d} />
-            ))}
-
-            {TOP_LETTERS.map((letter, i) => (
-              <Moving
-                key={i}
-                clock={clock}
-                tracks={LETTER_TRACKS[i]}
-                style={{
-                  position: 'absolute',
-                  left: letter.cx - LETTER_BOX / 2,
-                  top: letter.cy - LETTER_BOX / 2,
-                  width: LETTER_BOX,
-                  height: LETTER_BOX,
-                }}
-              >
-                <Svg
-                  width={LETTER_BOX}
-                  height={LETTER_BOX}
-                  viewBox={`${letter.cx - LETTER_BOX / 2} ${letter.cy - LETTER_BOX / 2} ${LETTER_BOX} ${LETTER_BOX}`}
-                >
-                  <Path d={letter.d} fill={NAVY} />
-                </Svg>
-              </Moving>
-            ))}
-
-            <Moving clock={clock} tracks={LOWER_LETTERING} style={StyleSheet.absoluteFill}>
-              <Svg width={BADGE} height={BADGE} viewBox={`0 0 ${BADGE} ${BADGE}`}>
-                <Path d={BOTTOM_LETTERING} fill={NAVY} />
-              </Svg>
-            </Moving>
-
-            <Moving
-              clock={clock}
-              tracks={TREE_SETTLE}
-              style={{
-                position: 'absolute',
-                left: (BADGE - TREE_BOX) / 2,
-                top: (BADGE - TREE_BOX) / 2,
-                width: TREE_BOX,
-                height: TREE_BOX,
-              }}
-            >
-              <Limb clock={clock} shape={TREE.trunk} tracks={TRUNK} fill="url(#splash-trunk)">
-                <Defs>
-                  <LinearGradient id="splash-trunk" x1="0" y1="0" x2="0" y2="1">
-                    <Stop offset="0" stopColor="#EE5A3C" />
-                    <Stop offset="0.5" stopColor="#F0853B" />
-                    <Stop offset="1" stopColor="#F6AB2E" />
-                  </LinearGradient>
-                </Defs>
-              </Limb>
-              <Limb clock={clock} shape={TREE.leaf} tracks={LEAF} fill="#F5B846" />
-              <Limb clock={clock} shape={TREE.flame} tracks={FLAME} fill="url(#splash-flame)">
-                <Defs>
-                  <LinearGradient id="splash-flame" x1="0" y1="0" x2="0" y2="1">
-                    <Stop offset="0" stopColor="#FBBC38" />
-                    <Stop offset="1" stopColor="#F3A32B" />
-                  </LinearGradient>
-                </Defs>
-              </Limb>
-              {FIGURES.map(([shape, tracks], i) => (
-                <Limb key={i} clock={clock} shape={shape} tracks={tracks} fill={TEAL} />
-              ))}
-              {HEADS.map(([cx, cy, r, red], i) => (
-                <Moving
-                  key={i}
-                  clock={clock}
-                  tracks={HEAD_TRACKS[i]}
-                  style={{
-                    position: 'absolute',
-                    left: inTree(cx - r),
-                    top: inTree(cy - r),
-                    width: 2 * r * TREE_K,
-                    height: 2 * r * TREE_K,
-                    borderRadius: r * TREE_K,
-                    backgroundColor: red ? RED : TEAL,
-                  }}
-                />
-              ))}
-            </Moving>
-
-            <Moving clock={clock} tracks={SEAL_TRACKS[0]} style={sealAt(436)}>
-              <Image source={JUNIOR_CHURCH_SEAL} contentFit="contain" transition={0} style={styles.seal} />
-            </Moving>
-            <Moving clock={clock} tracks={SEAL_TRACKS[1]} style={sealAt(589)}>
-              <Image source={JUNIOR_SEAL} contentFit="contain" transition={0} style={styles.seal} />
-            </Moving>
-          </Moving>
+          <Badge clock={clock} />
 
           <Moving
             clock={clock}

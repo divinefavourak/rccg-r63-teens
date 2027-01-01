@@ -36,6 +36,8 @@ import { useOverTheAirUpdates } from '../src/updates/useOverTheAirUpdates';
 import { startWebApp } from '../src/state/install';
 import { usePushSync } from '../src/state/push';
 import { loadWelcomed } from '../src/state/welcome';
+import { NewYearSplash } from '../src/splash/NewYearSplash';
+import { isNewYearSeason, markNewYearGreeted, shouldGreetNewYear } from '../src/splash/season';
 import { SplashAnimation, useSplashEntrance } from '../src/splash/SplashAnimation';
 
 // Hold the native splash until the animated one is on screen to take over
@@ -164,7 +166,17 @@ function AppShell({ fontsSettled }: { fontsSettled: boolean }) {
   const [laidOut, setLaidOut] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
   const onLayout = useCallback(() => setLaidOut(true), []);
-  const onSplashDone = useCallback(() => setSplashDone(true), []);
+  // Which launch animation plays. Null only for the first days of January,
+  // while storage says whether today's greeting has been seen; the native
+  // still stays up meanwhile, and both animations begin from it.
+  const [newYear, setNewYear] = useState<boolean | null>(() => (isNewYearSeason() ? null : false));
+  useEffect(() => {
+    if (newYear === null) shouldGreetNewYear().then(setNewYear);
+  }, [newYear]);
+  const onSplashDone = useCallback(() => {
+    setSplashDone(true);
+    if (newYear) markNewYearGreeted();
+  }, [newYear]);
   const entrance = useSplashEntrance(splashClock);
 
   return (
@@ -213,6 +225,7 @@ function AppShell({ fontsSettled }: { fontsSettled: boolean }) {
             <Stack.Screen name="tickets" />
             <Stack.Screen name="progress" />
             <Stack.Screen name="saved" />
+            <Stack.Screen name="goals" />
             <Stack.Screen name="settings/index" />
             <Stack.Screen name="settings/account" />
             <Stack.Screen name="settings/notifications" />
@@ -229,7 +242,9 @@ function AppShell({ fontsSettled }: { fontsSettled: boolean }) {
           </Stack>
         </Animated.View>
       ) : null}
-      {splashDone ? null : (
+      {splashDone || newYear === null ? null : newYear ? (
+        <NewYearSplash clock={splashClock} ready={laidOut} onDone={onSplashDone} />
+      ) : (
         <SplashAnimation clock={splashClock} ready={laidOut} onDone={onSplashDone} />
       )}
     </>

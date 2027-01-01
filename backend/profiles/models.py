@@ -500,3 +500,29 @@ class DailyChallenge(UUIDMixin, TimestampMixin):
 
     def __str__(self):
         return f"{self.challenge_date} — {self.title}"
+
+
+class Goal(UUIDMixin, TimestampMixin):
+    """
+    Something a person is working towards: a New Year resolution, or anything
+    they want to grow in. Theirs alone: no leader or parent view, and left out
+    of the admin on purpose, because people write what they would not say aloud.
+
+    On the user rather than the `TeenProfile`, which not every account has.
+    """
+    MAX_PER_USER = 30
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='goals',
+    )
+    text = models.CharField(max_length=200)
+    is_done = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['is_done', '-created_at']
+
+    def __str__(self):
+        # Never the text: this string reaches logs and error reports.
+        return f'Goal {self.id}'

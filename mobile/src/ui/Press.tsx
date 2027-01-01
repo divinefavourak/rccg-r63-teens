@@ -61,7 +61,7 @@ export function Press({
   scaleTo?: number;
   disabled?: boolean;
   accessibilityLabel?: string;
-  accessibilityRole?: 'button' | 'link' | 'switch' | 'tab' | 'radio';
+  accessibilityRole?: 'button' | 'link' | 'switch' | 'checkbox' | 'tab' | 'radio';
   accessibilityState?: { selected?: boolean; checked?: boolean; disabled?: boolean; busy?: boolean };
 }) {
   const scale = useSharedValue(1);
