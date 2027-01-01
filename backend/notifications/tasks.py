@@ -62,3 +62,13 @@ def close_out_reminder_day(on=None):
         raise
     logger.info('Reminder day closed: %s', result)
     return result
+
+
+@shared_task(name='notifications.tasks.send_new_year_greetings', ignore_result=True)
+def send_new_year_greetings():
+    """Happy New Year, once each, on 1 January 2027 (`notifications.new_year`)."""
+    from . import new_year
+
+    sent = new_year.send_greetings()
+    logger.info('New Year greetings: %s sent.', sent)
+    return sent
