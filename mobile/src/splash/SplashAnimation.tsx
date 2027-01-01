@@ -669,7 +669,7 @@ export function useSplashRun({ clock, rest, end, ready, onDone }: SplashRun) {
     SplashScreen.hideAsync().catch(() => {});
   }, []);
 
-  return { fade, hurry, onLayout };
+  return { calm, fade, hurry, onLayout };
 }
 
 export function SplashAnimation({ clock, ready, onDone }: SplashAnimationProps) {

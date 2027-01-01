@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useCallback } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   interpolateColor,
@@ -14,6 +14,7 @@ import { useTokens } from '../theme/ThemeProvider';
 import { POP } from '../theme/tokens';
 import { TAGLINE } from './artwork';
 import { CAP, GLYPHS, type Glyph } from './newYearArt';
+import { useNewYearSound } from './newYearSound';
 import {
   BACK,
   Badge,
@@ -453,13 +454,21 @@ export function NewYearSplash({ clock, ready, onDone }: SplashAnimationProps) {
   const fit = Math.min(1.35, width / 360, height / 600);
 
   const time = useSharedValue(0);
-  const { fade, hurry, onLayout } = useSplashRun({
+  const { calm, fade, hurry, onLayout } = useSplashRun({
     clock: time,
     rest: REST,
     end: FINISH,
     ready,
     onDone,
   });
+
+  // Not with reduced motion: there is no animation then for it to go with.
+  const skipTo = useNewYearSound(calm === false, time);
+  const onPress = useCallback(() => {
+    // The 7 still lands with its chord, just sooner.
+    skipTo(LAND);
+    hurry();
+  }, [skipTo, hurry]);
 
   useAnimatedReaction(
     () => time.value,
@@ -508,7 +517,7 @@ export function NewYearSplash({ clock, ready, onDone }: SplashAnimationProps) {
       <StatusBar style="light" />
       <Pressable
         style={StyleSheet.absoluteFill}
-        onPress={hurry}
+        onPress={onPress}
         accessible
         accessibilityRole="button"
         accessibilityLabel="Happy New Year 2027 from Faith Tribe"
