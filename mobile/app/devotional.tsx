@@ -185,6 +185,9 @@ export default function DevotionalScreen() {
                 {devotional.title}
               </Text>
 
+              {/* Before the message, as the printed Open Heavens has it. */}
+              <Verse devotional={devotional} />
+
               <BibleLink
                 devotional={devotional}
                 onPress={() => {
@@ -229,8 +232,6 @@ export default function DevotionalScreen() {
                   {para}
                 </Text>
               ))}
-
-              <Verse devotional={devotional} />
 
               {!!devotional.key_point && <Callout label="Key point">{devotional.key_point}</Callout>}
               {!!devotional.action_point && (

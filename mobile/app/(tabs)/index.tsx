@@ -5,7 +5,7 @@ import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCompleteChallenge, useToday, useUnreadCount } from '../../src/api/queries';
-import type { MemoryVerse, StreakState, TodayResponse } from '../../src/api/types';
+import type { StreakState, TodayResponse } from '../../src/api/types';
 import { Icon } from '../../src/components/Icon';
 import { InstallHint } from '../../src/components/InstallHint';
 import {
@@ -126,8 +126,6 @@ export default function TodayScreen() {
           </View>
         ) : data ? (
           <>
-            {data.memory_verse && <VerseOfTheDay verse={data.memory_verse} />}
-
             <Reading data={data} onOpen={openReading} party={newYear} />
 
             {/* Web only, and only until the site is on the Home Screen. */}
@@ -251,27 +249,6 @@ const Header = memo(function Header({
   );
 });
 
-// ─── Verse of the day ──────────────────────────────────────────────────────
-
-/**
- * Above the reading, whole: it is the one thing here read without a tap. Left
- * out on a day without one; the reading's own card says the day is on its way.
- */
-function VerseOfTheDay({ verse }: { verse: MemoryVerse }) {
-  return (
-    <PopCard colour="violet" className="w-full gap-2 rounded-3xl p-5">
-      <PopEyebrow>Verse of the day</PopEyebrow>
-      <Text className="font-ui-b text-[17px] leading-6 text-pop-on">{verse.text}</Text>
-      <Text className="pr-16 font-ui-sb text-[12px] leading-4 text-pop-on">
-        {verse.reference_display}
-      </Text>
-      <View pointerEvents="none" style={{ position: 'absolute', right: 8, top: -10 }}>
-        <Object3D name="bell" size={56} />
-      </View>
-    </PopCard>
-  );
-}
-
 // ─── The reading ───────────────────────────────────────────────────────────
 
 function Reading({
@@ -351,16 +328,37 @@ function WeekStrip({ streak }: { streak: StreakState | null }) {
 
 function DayGrid({ data, isGuest }: { data: TodayResponse; isGuest: boolean }) {
   const router = useRouter();
+  const verse = data.memory_verse;
   // "John 3": where the teen left off in the Bible, if they have begun.
   const next = data.continue_reading?.chapter_detail.reference ?? null;
 
   return (
     <View className="w-full flex-row gap-3">
-      <View className="flex-1">
-        <Challenge data={data} isGuest={isGuest} />
-      </View>
+      <PopCard colour="violet" className="h-[224px] flex-1 gap-2">
+        <PopEyebrow>Verse of the day</PopEyebrow>
+        {verse ? (
+          <>
+            <Text numberOfLines={5} className="font-ui-b text-[17px] leading-6 text-pop-on">
+              {verse.text}
+            </Text>
+            <View className="flex-1" />
+            <Text className="pr-16 font-ui-sb text-[12px] leading-4 text-pop-on">
+              {verse.reference_display}
+            </Text>
+          </>
+        ) : (
+          <Text className="font-ui-sb text-[16px] leading-6 text-pop-on">
+            Today’s verse will show here.
+          </Text>
+        )}
+        <View pointerEvents="none" style={{ position: 'absolute', right: 12, bottom: 2 }}>
+          <Object3D name="bell" size={72} />
+        </View>
+      </PopCard>
 
-      <View className="flex-1">
+      <View className="flex-1 gap-3">
+        <Challenge data={data} isGuest={isGuest} />
+
         <PopCard
           colour="pink"
           onPress={() =>
@@ -370,14 +368,16 @@ function DayGrid({ data, isGuest }: { data: TodayResponse; isGuest: boolean }) {
               : router.push('/bible')
           }
           accessibilityLabel={next ? `Continue reading ${next}` : 'Open the Bible'}
-          className="h-[140px] w-full gap-1.5"
+          className="h-[72px] flex-row items-center gap-2 py-3 pl-4 pr-3"
         >
-          <PopEyebrow>{next ? 'Continue' : 'Bible'}</PopEyebrow>
-          <Text numberOfLines={2} className="font-ui-sb text-[16px] leading-6 text-pop-on">
-            {next ?? 'Read'}
-          </Text>
+          <View className="flex-1">
+            <PopEyebrow>{next ? 'Continue' : 'Bible'}</PopEyebrow>
+            <Text numberOfLines={1} className="font-ui-sb text-[16px] leading-6 text-pop-on">
+              {next ?? 'Read'}
+            </Text>
+          </View>
           {/* Always dark with a light arrow: it sits on pink in both themes. */}
-          <View className="absolute bottom-3 right-3 h-10 w-10 items-center justify-center rounded-full bg-pop-on">
+          <View className="h-10 w-10 items-center justify-center rounded-full bg-pop-on">
             <Icon name="chevronRight" size={20} color="#FDFAF5" />
           </View>
         </PopCard>
@@ -458,7 +458,6 @@ function Streak({ streak, done }: { streak: StreakState; done: boolean }) {
 function Loading() {
   return (
     <>
-      <Skeleton height={124} radius={28} />
       <Skeleton height={212} radius={28} />
       <View className="flex-row justify-between">
         {Array.from({ length: 7 }, (_, i) => (
@@ -468,10 +467,11 @@ function Loading() {
       <Skeleton width={120} height={24} radius={8} />
       <View className="flex-row gap-3">
         <View className="flex-1">
-          <Skeleton height={140} />
+          <Skeleton height={224} />
         </View>
-        <View className="flex-1">
+        <View className="flex-1 gap-3">
           <Skeleton height={140} />
+          <Skeleton height={72} />
         </View>
       </View>
     </>
