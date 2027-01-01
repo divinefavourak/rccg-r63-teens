@@ -1,4 +1,4 @@
-import { memo, useCallback } from 'react';
+import { useCallback } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   interpolateColor,
@@ -7,13 +7,23 @@ import Animated, {
   useSharedValue,
   type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 
 import { useTokens } from '../theme/ThemeProvider';
 import { POP } from '../theme/tokens';
 import { TAGLINE } from './artwork';
 import { CAP, GLYPHS, type Glyph } from './newYearArt';
+import {
+  Confetto,
+  Firework,
+  HAPPY_COLOURS,
+  Ink,
+  NIGHT,
+  setLine,
+  type FireworkSpec,
+  type Placed,
+} from './newYearPieces';
 import { useNewYearSound } from './newYearSound';
 import {
   BACK,
@@ -63,7 +73,6 @@ const FINISH = REST + (END - EXIT);
 
 // ── Geometry, in design pixels from the middle of a 360-wide screen ─────────
 
-const NIGHT = '#17153F';
 const DIGIT = 150;
 const LEFT = -76;
 const RIGHT = 80;
@@ -77,38 +86,8 @@ const TAGLINE_TOP = 226;
 
 const DIGIT_K = DIGIT / CAP;
 
-interface Placed {
-  glyph: Glyph;
-  left: number;
-  k: number;
-  colour: string;
-}
-
-/** Sets a line of letters to exactly `WIDTH`, as on a poster. */
-function setLine(text: string, colours: readonly string[]): { letters: Placed[]; k: number } {
-  const SPACE = 250;
-  const chars = [...text];
-  const glyphs = chars.map((c) => (c === ' ' ? null : GLYPHS[c as keyof typeof GLYPHS] as Glyph));
-  const total = glyphs.reduce((sum, g) => sum + (g ? g.advance : SPACE), 0);
-  const k = WIDTH / total;
-  const letters: Placed[] = [];
-  let x = 0;
-  for (const glyph of glyphs) {
-    if (glyph) {
-      letters.push({
-        glyph,
-        left: -WIDTH / 2 + (x + glyph.lead) * k,
-        k,
-        colour: colours[letters.length % colours.length],
-      });
-    }
-    x += glyph ? glyph.advance : SPACE;
-  }
-  return { letters, k };
-}
-
-const HAPPY = setLine('HAPPY', [POP.amber, POP.pink, POP.sky, POP.lime, POP.violet]);
-const NEW_YEAR = setLine('NEW YEAR', [DISC]);
+const HAPPY = setLine('HAPPY', HAPPY_COLOURS, WIDTH);
+const NEW_YEAR = setLine('NEW YEAR', [DISC], WIDTH);
 
 // ── Tracks ──────────────────────────────────────────────────────────────────
 
@@ -255,7 +234,7 @@ const TWINKLE: readonly Tracks[] = [
  * Fireworks: when, where (as a share of the screen from its middle), how wide
  * and what colour. They stay round the edges, where they frame the lettering.
  */
-const FIREWORKS: readonly (readonly [at: number, x: number, y: number, size: number, colour: string, core: string])[] = [
+const FIREWORKS: readonly FireworkSpec[] = [
   [LAND + 0.05, -0.3, -0.36, 210, POP.amber, '#FFFFFF'],
   [LAND + 0.25, 0.34, -0.3, 180, POP.pink, POP.amber],
   [LAND + 0.55, -0.36, 0.33, 190, POP.sky, '#FFFFFF'],
@@ -263,123 +242,6 @@ const FIREWORKS: readonly (readonly [at: number, x: number, y: number, size: num
   [LAND + 0.95, 0.05, -0.43, 200, POP.violet, POP.pink],
   [LAND + 1.1, -0.34, -0.1, 170, POP.pink, '#FFFFFF'],
 ];
-
-const RAYS = Array.from({ length: 14 }, (_, i) => {
-  const a = (i / 14) * 2 * Math.PI;
-  // Every other ray is shorter, so the burst reads as a flower, not a wheel.
-  const far = i % 2 ? 34 : 46;
-  return { x: Math.cos(a), y: Math.sin(a), far };
-});
-
-/**
- * One firework in three views, not fourteen: the rays and the sparks are each
- * a single drawing that scales up. A view per ray would be over eighty of them
- * on the phones least able to move them.
- */
-const Firework = memo(function Firework({
-  time,
-  spec: [at, , , size, colour, core],
-  left,
-  top,
-}: {
-  time: SharedValue<number>;
-  spec: (typeof FIREWORKS)[number];
-  left: number;
-  top: number;
-}) {
-  const rocket: Tracks = {
-    y: [
-      [at - 0.4, size * 1.1],
-      [at, 0, OUT],
-    ],
-    opacity: [
-      [at - 0.4, 0],
-      [at - 0.3, 0.9],
-      [at - 0.06, 0.9],
-      [at, 0],
-    ],
-  };
-  const rays: Tracks = {
-    scale: [
-      [at, 0.05],
-      [at + 0.7, 1, EXPO],
-    ],
-    opacity: [
-      [at - 0.01, 0],
-      [at, 1],
-      [at + 0.35, 1],
-      [at + 0.85, 0, IN_OUT],
-    ],
-  };
-  const sparks: Tracks = {
-    scale: [
-      [at, 0.05],
-      [at + 0.9, 1, EXPO],
-    ],
-    rotate: [
-      [at, -14],
-      [at + 1.1, 10, OUT],
-    ],
-    // What is left of it drifts down as it goes out.
-    y: [
-      [at + 0.3, 0],
-      [at + 1.3, 26, IN],
-    ],
-    opacity: [
-      [at - 0.01, 0],
-      [at, 1],
-      [at + 0.7, 1],
-      [at + 1.3, 0, IN_OUT],
-    ],
-  };
-  const box = { position: 'absolute' as const, left: left - size / 2, top: top - size / 2, width: size, height: size };
-  return (
-    <>
-      <Moving
-        clock={time}
-        tracks={rocket}
-        style={{
-          position: 'absolute',
-          left: left - 1.5,
-          top,
-          width: 3,
-          height: 34,
-          borderRadius: 2,
-          backgroundColor: colour,
-        }}
-      />
-      <Moving clock={time} tracks={rays} style={box}>
-        <Svg width={size} height={size} viewBox="-50 -50 100 100">
-          {RAYS.map((ray, i) => (
-            <Line
-              key={i}
-              x1={ray.x * ray.far * 0.42}
-              y1={ray.y * ray.far * 0.42}
-              x2={ray.x * ray.far * 0.84}
-              y2={ray.y * ray.far * 0.84}
-              stroke={i % 2 ? core : colour}
-              strokeWidth={2}
-              strokeLinecap="round"
-            />
-          ))}
-        </Svg>
-      </Moving>
-      <Moving clock={time} tracks={sparks} style={box}>
-        <Svg width={size} height={size} viewBox="-50 -50 100 100">
-          {RAYS.map((ray, i) => (
-            <Circle
-              key={i}
-              cx={ray.x * ray.far}
-              cy={ray.y * ray.far}
-              r={i % 2 ? 1.5 : 2.3}
-              fill={i % 2 ? colour : core}
-            />
-          ))}
-        </Svg>
-      </Moving>
-    </>
-  );
-});
 
 /** Stars as shares of the screen, with a radius and which set they twinkle in. */
 const STARS: readonly (readonly [number, number, number, 0 | 1])[] = [
@@ -401,25 +263,6 @@ const CONFETTI: readonly (readonly [number, number, string, number, number, bool
 ];
 
 // ── Pieces ──────────────────────────────────────────────────────────────────
-
-/** Room round a glyph, in its own units, so no curve is clipped at its edge. */
-const PAD = 20;
-
-/** One glyph. The view is the size of its ink; the drawing is a little larger. */
-function Ink({ glyph, k, colour }: { glyph: Glyph; k: number; colour: string }) {
-  return (
-    <View style={{ width: glyph.w * k, height: glyph.h * k }}>
-      <Svg
-        width={(glyph.w + 2 * PAD) * k}
-        height={(glyph.h + 2 * PAD) * k}
-        viewBox={`${-PAD} ${-PAD} ${glyph.w + 2 * PAD} ${glyph.h + 2 * PAD}`}
-        style={{ position: 'absolute', left: -PAD * k, top: -PAD * k }}
-      >
-        <Path d={glyph.d} fill={colour} />
-      </Svg>
-    </View>
-  );
-}
 
 const centred = (glyph: Glyph, x: number, y: number) => ({
   position: 'absolute' as const,
@@ -609,68 +452,12 @@ export function NewYearSplash({ clock, ready, onDone }: SplashAnimationProps) {
         </View>
 
         {CONFETTI.map(([x, delay, colour, drift, turn, round], i) => (
-          <Confetto key={i} time={time} at={LAND + delay * 0.75} colour={colour} drift={drift} turn={turn} round={round} left={x * width} fall={height} />
+          <Confetto key={i} time={time} at={LAND + delay * 0.75} colour={colour} drift={drift} turn={turn} round={round} left={x * width} fall={height} gone={REST} />
         ))}
       </Pressable>
     </Animated.View>
   );
 }
-
-const Confetto = memo(function Confetto({
-  time,
-  at,
-  colour,
-  drift,
-  turn,
-  round,
-  left,
-  fall,
-}: {
-  time: SharedValue<number>;
-  at: number;
-  colour: string;
-  drift: number;
-  turn: number;
-  round: boolean;
-  left: number;
-  fall: number;
-}) {
-  const tracks: Tracks = {
-    y: [
-      [at, -20],
-      [at + 1.8, fall + 20],
-    ],
-    x: [
-      [at, 0],
-      [at + 0.6, drift, IN_OUT],
-      [at + 1.2, -drift, IN_OUT],
-      [at + 1.8, drift, IN_OUT],
-    ],
-    rotate: [
-      [at, 0],
-      [at + 1.8, turn],
-    ],
-    opacity: [
-      [REST, 1],
-      [REST + 0.15, 0],
-    ],
-  };
-  return (
-    <Moving
-      clock={time}
-      tracks={tracks}
-      style={{
-        position: 'absolute',
-        left,
-        top: 0,
-        width: round ? 9 : 7,
-        height: round ? 9 : 13,
-        borderRadius: round ? 5 : 2,
-        backgroundColor: colour,
-      }}
-    />
-  );
-});
 
 const CELL_W = 150;
 const CELL_H = DIGIT * 1.14;

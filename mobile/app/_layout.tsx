@@ -37,7 +37,7 @@ import { startWebApp } from '../src/state/install';
 import { usePushSync } from '../src/state/push';
 import { loadWelcomed } from '../src/state/welcome';
 import { NewYearSplash } from '../src/splash/NewYearSplash';
-import { markNewYearGreeted, mayGreetNewYear, shouldGreetNewYear } from '../src/splash/season';
+import { isNewYearSeason, markNewYearGreeted, shouldGreetNewYear } from '../src/splash/season';
 import { SplashAnimation, useSplashEntrance } from '../src/splash/SplashAnimation';
 
 // Hold the native splash until the animated one is on screen to take over
@@ -169,7 +169,7 @@ function AppShell({ fontsSettled }: { fontsSettled: boolean }) {
   // Which launch animation plays. Null only for the first days of January,
   // while storage says whether today's greeting has been seen; the native
   // still stays up meanwhile, and both animations begin from it.
-  const [newYear, setNewYear] = useState<boolean | null>(() => (mayGreetNewYear() ? null : false));
+  const [newYear, setNewYear] = useState<boolean | null>(() => (isNewYearSeason() ? null : false));
   useEffect(() => {
     if (newYear === null) shouldGreetNewYear().then(setNewYear);
   }, [newYear]);
