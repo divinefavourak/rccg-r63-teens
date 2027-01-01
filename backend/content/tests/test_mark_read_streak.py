@@ -14,7 +14,7 @@ from common.dates import user_today
 from content.models import Devotional
 from profiles.models import TeenProfile
 from progress import services as progress
-from progress.models import ActionType, GraceReason
+from progress.models import ActionType, GraceReason, StreakRestoreDay
 
 LOCAL_CACHE = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
 
@@ -28,6 +28,9 @@ class MarkReadStreakTests(APITestCase):
         TeenProfile.objects.create(user=self.user, gender='female')
         self.client.force_authenticate(self.user)
         self.today = user_today(self.user)
+        # A migration lists 31 December 2026, which these days, counted back from
+        # today, can land on.
+        StreakRestoreDay.objects.all().delete()
         self.first, self.second = (
             Devotional.objects.create(
                 date=datetime.date(2026, 7, d),

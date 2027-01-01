@@ -62,8 +62,9 @@ class StreakPauseAdmin(ReadOnlyAdmin):
 @admin.register(StreakRestoreDay)
 class StreakRestoreDayAdmin(admin.ModelAdmin):
     """
-    The one thing here staff do edit. Add a day on which no devotional went
-    out, and everyone whose streak ended on it is offered it back in the app.
+    The one thing here staff do edit. A day on which no devotional went out is
+    added by itself after midnight; add one by hand for any other reason. It stops counting as missed, and anyone whose streak has already been
+    reset by it is offered it back in the app.
     """
 
     list_display = ('day', 'note', 'created_at')
