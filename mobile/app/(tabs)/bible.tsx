@@ -69,8 +69,16 @@ export default function BibleScreen() {
   const tok = reader.tokens;
 
   const { book, chapter } = reader;
+  /** The translation a link asked for. Only for that visit: it is not a choice. */
+  const [linked, setLinked] = useState<string | undefined>(undefined);
+  const translations = useTranslations();
+  // The one last picked, unless it has since been withdrawn.
+  const picked =
+    reader.translation && translations.data?.every((t) => t.code !== reader.translation)
+      ? undefined
+      : (reader.translation ?? undefined);
   // Undefined means "the server's default translation".
-  const [translation, setTranslation] = useState<string | undefined>(undefined);
+  const translation = linked ?? picked;
   /** The verses a link or a search asked for: scrolled to and marked. */
   const [focus, setFocus] = useState<{ start: number; end: number } | null>(null);
   /** The screen that linked here, until the reader leaves this tab. */
@@ -92,7 +100,6 @@ export default function BibleScreen() {
     }, [fumsToken, chapterOnScreen]),
   );
   const books = useBooks();
-  const translations = useTranslations();
   const bookmarks = useBookmarks(!isGuest);
 
   const verses = passage.data?.verses ?? [];
@@ -123,7 +130,7 @@ export default function BibleScreen() {
     /**
      * The translation the link means, e.g. "KJV" from a verse kept in it.
      * A highlight belongs to one translation's verse, so opening it in another
-     * would show the words without it. Absent: stay in the current one.
+     * would show the words without it. Absent: the one the reader last picked.
      */
     translation?: string;
     /** Makes a repeat of the same link a new one, so it lands again. */
@@ -140,7 +147,7 @@ export default function BibleScreen() {
         : '';
     if (address && address !== applied.current) {
       applied.current = address;
-      if (params.translation) setTranslation(params.translation);
+      setLinked(params.translation || undefined);
       open(
         params.book as string,
         Number(params.chapter) || 1,
@@ -154,7 +161,7 @@ export default function BibleScreen() {
     const key = `p:${params.passage}|${params.translation}|${params.returnTo}|${params.at}`;
     if (params.passage && found && key !== applied.current) {
       applied.current = key;
-      if (params.translation) setTranslation(params.translation);
+      setLinked(params.translation || undefined);
       open(found.book, found.chapter, found.start_verse ?? undefined, found.end_verse ?? undefined);
       setReturnTo(params.returnTo || null);
       return;
@@ -679,7 +686,8 @@ export default function BibleScreen() {
               detail={t.source_type === 'remote' ? `${t.name} · needs a connection` : t.name}
               selected={t.code === translationCode}
               onPress={() => {
-                setTranslation(t.code);
+                setLinked(undefined);
+                reader.setTranslation(t.code);
                 setSheet(null);
               }}
             />
